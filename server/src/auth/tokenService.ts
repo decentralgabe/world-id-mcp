@@ -1,6 +1,20 @@
 import jwt from 'jsonwebtoken';
 import type { VerificationLevel } from '../types/worldId.js';
 
+export class MissingScopeError extends Error {
+  constructor(readonly missingScopes: string[]) {
+    super(`Missing scopes: ${missingScopes.join(', ')}`);
+    this.name = 'MissingScopeError';
+  }
+}
+
+export class StepUpRequiredError extends Error {
+  constructor(readonly level: string) {
+    super(`Step-up claim for level "${level}" is required`);
+    this.name = 'StepUpRequiredError';
+  }
+}
+
 export interface TokenServiceOptions {
   issuer: string;
   audience: string;
@@ -17,10 +31,16 @@ export interface TokenClaims {
   scp: string[];
   'wld.nullifier_hash': string;
   'wld.verification_level': VerificationLevel;
+  'wld.session_id': string;
+  'wld.policy': {
+    id: string;
+    version: string;
+  };
   'wld.step_up'?: {
     level: string;
     handoffId?: string;
     grantedAt: string;
+    policyVersion?: string;
   };
 }
 
@@ -29,9 +49,15 @@ export interface MintTokenInput {
   scopes: string[];
   nullifierHash: string;
   verificationLevel: VerificationLevel;
+  sessionId: string;
+  policy: {
+    id: string;
+    version: string;
+  };
   stepUp?: {
     level: string;
     handoffId?: string;
+    policyVersion?: string;
   };
 }
 
@@ -46,14 +72,20 @@ export class TokenService {
       sub: input.appNullifier,
       scp: Array.from(new Set(input.scopes)),
       'wld.nullifier_hash': input.nullifierHash,
-      'wld.verification_level': input.verificationLevel
+      'wld.verification_level': input.verificationLevel,
+      'wld.session_id': input.sessionId,
+      'wld.policy': {
+        id: input.policy.id,
+        version: input.policy.version
+      }
     };
 
     if (input.stepUp) {
       payload['wld.step_up'] = {
         level: input.stepUp.level,
         handoffId: input.stepUp.handoffId,
-        grantedAt: new Date().toISOString()
+        grantedAt: new Date().toISOString(),
+        policyVersion: input.stepUp.policyVersion ?? input.policy.version
       };
     }
 
@@ -82,7 +114,7 @@ export class TokenService {
   ensureScopes(claims: TokenClaims, required: string[]): void {
     const missing = required.filter((scope) => !claims.scp.includes(scope));
     if (missing.length > 0) {
-      throw new Error(`Missing scopes: ${missing.join(', ')}`);
+      throw new MissingScopeError(missing);
     }
   }
 
@@ -90,7 +122,7 @@ export class TokenService {
     if (!level) return;
     const stepUp = claims['wld.step_up'];
     if (!stepUp || stepUp.level !== level) {
-      throw new Error(`Step-up claim for level "${level}" is required`);
+      throw new StepUpRequiredError(level);
     }
   }
 }

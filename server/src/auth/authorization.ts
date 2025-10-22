@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { TokenService } from './tokenService.js';
 import type { TokenClaims } from './tokenService.js';
+import { MissingScopeError, StepUpRequiredError } from './tokenService.js';
 
 export interface AuthorizationContext {
   token: string;
@@ -16,14 +17,22 @@ declare module 'express-serve-static-core' {
   }
 }
 
-export interface AuthorizeOptions {
-  scopes?: string[];
+export interface PolicyContext {
+  id: string;
+  version: string;
+  scopes: string[];
   stepUpLevel?: string;
 }
 
-export function authorize(tokenService: TokenService, options: AuthorizeOptions = {}) {
-  const requiredScopes = options.scopes ?? [];
-  const stepUpLevel = options.stepUpLevel;
+export interface AuthorizeOptions {
+  policy: PolicyContext;
+  onStepUpRequired?: (details: { level: string; policy: PolicyContext }) => void;
+  onMissingScopes?: (details: { missingScopes: string[]; policy: PolicyContext }) => void;
+  onUnauthorized?: (error: unknown) => void;
+}
+
+export function authorize(tokenService: TokenService, options: AuthorizeOptions) {
+  const { policy } = options;
 
   return (req: Request, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
@@ -35,11 +44,41 @@ export function authorize(tokenService: TokenService, options: AuthorizeOptions 
 
     try {
       const claims = tokenService.verifyToken(token);
-      tokenService.ensureScopes(claims, requiredScopes);
-      tokenService.ensureStepUp(claims, stepUpLevel);
+      tokenService.ensureScopes(claims, policy.scopes);
+      tokenService.ensureStepUp(claims, policy.stepUpLevel);
       res.locals.auth = { token, claims };
       return next();
     } catch (error) {
+      if (error instanceof StepUpRequiredError) {
+        options.onStepUpRequired?.({
+          level: error.level,
+          policy
+        });
+        return res.status(403).json({
+          error: 'step_up_required',
+          stepUp: {
+            level: error.level,
+            policy: {
+              id: policy.id,
+              version: policy.version
+            }
+          }
+        });
+      }
+
+      if (error instanceof MissingScopeError) {
+        options.onMissingScopes?.({ missingScopes: error.missingScopes, policy });
+        return res.status(403).json({
+          error: 'forbidden',
+          missingScopes: error.missingScopes,
+          policy: {
+            id: policy.id,
+            version: policy.version
+          }
+        });
+      }
+
+      options.onUnauthorized?.(error);
       const message = error instanceof Error ? error.message : 'Unauthorized';
       return res.status(403).json({ error: message });
     }
