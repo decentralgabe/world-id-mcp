@@ -1,7 +1,7 @@
 export type VerificationLevel = 'device' | 'orb' | 'unknown';
 
 export interface WorldIdProof {
-  appId: string;
+  projectId: string;
   nullifierHash: string;
   merkleRoot: string;
   signal: string;
