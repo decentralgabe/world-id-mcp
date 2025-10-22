@@ -186,4 +186,3 @@ CI pipelines run the same commands plus security scanning via `pnpm audit`.
 - [Worldcoin Sign-In with World ID](https://docs.worldcoin.org/id/sign-in) – Details on verification responses and trust levels.
 - [Model Context Protocol Specification](https://www.anthropic.com/news/model-context-protocol) – MCP transport and tool invocation semantics.
 - [JSON Web Token (JWT) RFC 7519](https://datatracker.ietf.org/doc/html/rfc7519) – Token structure and validation guidance.
-
