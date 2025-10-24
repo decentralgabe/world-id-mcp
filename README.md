@@ -7,33 +7,28 @@ An **MCP-compliant server** that provides **human-in-the-loop authorization** fo
 - ✅ **MCP Protocol Compliant** - Works with Claude Desktop, Claude Code, and any MCP client
 - 🔐 **World ID Authentication** - Proof-of-personhood verification for every action
 - 👤 **Human-in-the-Loop** - AI agents require human authorization via World ID proofs
-- 🎚️ **Graduated Authorization** - Baseline and step-up verification levels
+- 🎚️ **Graduated Authorization** - Baseline and step-up verification levels (device → orb)
 - 📊 **Sybil Resistance** - One person = one proof, prevents bot farms
 - 📝 **Audit Logging** - Complete traceability of all actions
 - 🚫 **Rate Limiting** - Ban/rate-limit based on World ID nullifier hash
 
-## Table of Contents
-- [Project Goals](#project-goals)
-- [Architecture Overview](#architecture-overview)
-  - [World ID Provider Profile](#world-id-provider-profile)
-  - [JWT Claims](#jwt-claims)
-  - [MCP Flow](#mcp-flow)
-- [Local Development](#local-development)
-  - [Prerequisites](#prerequisites)
-  - [Environment Variables](#environment-variables)
-  - [Installation](#installation)
-  - [Running the MCP Server](#running-the-mcp-server)
-- [Token Flows](#token-flows)
-  - [Session Tokens](#session-tokens)
-  - [Step-Up Tokens](#step-up-tokens)
-- [Auditing and Rate Limiting](#auditing-and-rate-limiting)
-- [Testing](#testing)
-- [Contribution Guidelines](#contribution-guidelines)
-  - [Coding Standards](#coding-standards)
-  - [Directory Structure](#directory-structure)
-  - [Extending Tools](#extending-tools)
-  - [Authorization Policies](#authorization-policies)
-- [Reference Specifications](#reference-specifications)
+## Quick Start
+
+```bash
+# Install dependencies
+cd server
+npm install
+
+# Configure environment
+cp .env.example .env
+# Edit .env: Set WORLD_APP_ID and SESSION_JWT_SECRET
+
+# Build and run
+npm run build
+npm start
+```
+
+See [server/QUICKSTART.md](server/QUICKSTART.md) for detailed setup instructions.
 
 ## Use Cases
 
@@ -59,7 +54,7 @@ Prevent sybil attacks on limited resources (API quotas, allocations, etc.).
 │   AI Agent       │  Claude Desktop, custom agents, etc.
 │   (MCP Client)   │
 └────────┬─────────┘
-         │ MCP Protocol (JSON-RPC)
+         │ MCP Protocol (JSON-RPC over HTTP)
          │
 ┌────────▼─────────┐
 │  MCP Server      │  This project
@@ -69,27 +64,43 @@ Prevent sybil attacks on limited resources (API quotas, allocations, etc.).
          ├─────────────────┐
          │                 │
 ┌────────▼─────────┐  ┌───▼────────────┐
-│  World API       │  │  Session Store │
+│  World ID API    │  │  Session Store │
 │  (Verify Proofs) │  │  (JWT tokens)  │
 └──────────────────┘  └────────────────┘
 ```
 
-### MCP Tools
+### How It Works
 
-#### 1. `world-id.verify`
+1. **Initial Verification** → AI agent calls `world-id.verify` with user's World ID proof
+2. **Session Established** → Server validates proof, returns session token (15 min expiry)
+3. **Baseline Tools** → Agent uses session to call low-risk tools (echo, etc.)
+4. **Step-Up Challenge** → For sensitive tools, server requests fresh orb-level proof
+5. **Step-Up Verification** → Agent provides fresh proof in `stepUpProof` parameter
+6. **Privileged Access** → Server validates and executes sensitive operation
+
+## MCP Tools
+
+### 1. `world-id.verify`
 Establishes an authenticated session by verifying a World ID proof.
 
 **Input:**
 - `proof`: World ID proof object (from IDKit/World App)
-- `requestedScopes`: Array of permission scopes
+  - `appId`: Your World ID app ID
+  - `actionId`: Action identifier (prevents replay attacks)
+  - `nullifierHash`: Unique user identifier
+  - `merkleRoot`: State of identity tree
+  - `proof`: Cryptographic zero-knowledge proof
+  - `signal`: Optional signal data
+  - `verificationLevel`: `orb`, `device`, or other levels
+- `requestedScopes`: Array of permission scopes (optional)
 
 **Output:**
-- `sessionId`: Session identifier
+- `sessionId`: Session identifier for subsequent calls
 - `token`: JWT token
-- `scopes`: Granted scopes
-- `expiresAt`: Token expiration
+- `scopes`: Granted permission scopes
+- `expiresAt`: Token expiration timestamp
 
-#### 2. `echo`
+### 2. `echo`
 Test tool that echoes back a message. Requires session verification.
 
 **Input:**
@@ -101,42 +112,33 @@ Test tool that echoes back a message. Requires session verification.
 - `nullifierHash`: User's World ID hash
 - `verificationLevel`: orb or device
 
-#### 3. `advanced-operation`
+### 3. `advanced-operation`
 Privileged operation requiring orb-level step-up verification.
 
 **Input:**
 - `sessionId`: Session from world-id.verify
-- `stepUpProof`: Fresh World ID proof (orb-level)
+- `stepUpProof`: Fresh World ID proof (orb-level required)
 - `operation`: Operation to perform
 
 **Output:**
-- `success`: Boolean
+- `success`: Boolean indicating success
 - `message`: Result message
 
-### Authentication Flow
-
-1. **Initial Verification** → AI agent calls `world-id.verify` with user's World ID proof
-2. **Session Established** → Server validates proof, returns session token
-3. **Baseline Tools** → Agent uses session to call low-risk tools (echo, etc.)
-4. **Step-Up Challenge** → For sensitive tools, server requests fresh orb-level proof
-5. **Step-Up Verification** → Agent provides fresh proof in `stepUpProof` parameter
-6. **Privileged Access** → Server validates and executes sensitive operation
-
-## Quick Start
+## Installation
 
 ### Prerequisites
 - Node.js 18+
 - npm or pnpm
-- World ID project credentials from [developer.world.org](https://developer.world.org/)
+- World ID app credentials from [developer.world.org](https://developer.world.org/)
 
-### Installation
+### Setup
 
 ```bash
 # Clone the repository
 git clone <your-repo-url>
 cd world-id-mcp
 
-# Install dependencies
+# Install server dependencies
 cd server
 npm install
 
@@ -144,21 +146,21 @@ npm install
 cp .env.example .env
 ```
 
-### Environment Variables
-Edit `server/.env` with your credentials:
+### Environment Configuration
+
+Edit `server/.env`:
 
 ```env
 # World ID Configuration
 # Get your app ID from https://developer.world.org/
 WORLD_APP_ID="app_staging_your_app_id_here"
-WORLD_API_BASE_URL="https://developer.world.org/api/v1"
 
 # Note: No API key or client secret needed!
-# World ID verification uses the public API
+# World ID verification uses the public API via zero-knowledge proofs
 
 # Server Configuration
 PORT=3000
-SESSION_JWT_SECRET="your-secret-key-generate-a-strong-random-string"
+SESSION_JWT_SECRET="your-secret-key-generate-with-openssl-rand-base64-32"
 
 # Token Settings
 TOKEN_ISSUER="world-id-mcp-server"
@@ -174,10 +176,10 @@ PROVIDER_POLICY_VERSION="2024-05-01"
 ### Run the Server
 
 ```bash
-# Build
+# Build TypeScript
 npm run build
 
-# Start
+# Start server
 npm start
 ```
 
@@ -239,8 +241,14 @@ Then connect to: `http://localhost:3000/mcp`
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-const client = new Client({ name: 'my-agent', version: '1.0.0' }, { capabilities: {} });
-const transport = new StreamableHTTPClientTransport({ url: 'http://localhost:3000/mcp' });
+const client = new Client(
+  { name: 'my-agent', version: '1.0.0' },
+  { capabilities: {} }
+);
+
+const transport = new StreamableHTTPClientTransport({
+  url: 'http://localhost:3000/mcp'
+});
 
 await client.connect(transport);
 
@@ -253,26 +261,84 @@ const result = await client.callTool('world-id.verify', {
 
 See `demo/test-client.ts` for a complete example.
 
-## Demo
+## Getting World ID Proofs
 
-A complete demo is available in the `demo/` directory.
-
-### Run the Test Client
+### For Web/React Applications
 
 ```bash
-cd demo
-npm install
-npm run test-client
+npm install @worldcoin/idkit
 ```
 
-This will:
-1. Connect to the MCP server
-2. List available tools
-3. Attempt World ID verification (with example proof)
-4. Test the echo tool
-5. Demonstrate step-up authorization
+```typescript
+import { IDKitWidget } from '@worldcoin/idkit'
 
-See `demo/README.md` for detailed documentation and usage examples.
+<IDKitWidget
+  app_id="app_staging_abc123"
+  action="mcp-access"
+  onSuccess={(proof) => {
+    // Pass proof to your AI agent
+    myAgent.verifyWorldID(proof);
+  }}
+/>
+```
+
+### For Testing (Staging Environment)
+
+1. Visit [World ID Simulator](https://simulator.world.org/)
+2. Install World App (Testnet version)
+3. Generate test proofs for your staging app ID
+
+### For Production
+
+1. Create a World ID project at [developer.world.org](https://developer.world.org/)
+2. Integrate World ID into your frontend using [IDKit](https://docs.world.org/quick-start/id-kit)
+3. Pass the generated proofs to your AI agent
+4. Agent uses the proofs to call MCP tools
+
+## How World ID Verification Works
+
+### Zero-Knowledge Proofs
+
+World ID uses **zero-knowledge proofs** which don't require API keys:
+
+```
+User's World App → Generates ZK Proof → Sends to Your Server
+                                              ↓
+Your Server → Verifies with World ID API → No Auth Needed!
+                                              ↓
+World ID API → Validates ZK Proof → Returns Result
+```
+
+### Public Verification Endpoint
+
+```bash
+# No API key needed!
+POST https://developer.world.org/api/v1/verify/{app_id}
+
+# Request body
+{
+  "nullifier_hash": "0x...",
+  "merkle_root": "0x...",
+  "proof": "0x...",
+  "verification_level": "orb",
+  "action": "your-action-id"
+}
+
+# Response
+{
+  "success": true,
+  "nullifier_hash": "0x...",
+  "verification_level": "orb"
+}
+```
+
+### Why No API Key?
+
+Zero-knowledge proofs are **mathematically verifiable by anyone**:
+- ✅ Proof contains all verification information
+- ✅ No secrets needed to verify mathematical proofs
+- ✅ Public verification maintains privacy (no PII)
+- ✅ Decentralized - anyone can verify
 
 ## Testing
 
@@ -289,23 +355,36 @@ npm test
 ## Security Considerations
 
 ### Privacy-Preserving
+
 - **No PII Stored**: Only World ID nullifier hashes (anonymized identifiers) are logged
 - **Selective Disclosure**: Only verification level and nullifier hash are shared
 - **No Biometric Data**: World ID handles all biometric processing
 
-### Rate Limiting
-Implement rate limiting based on nullifier hash:
-```typescript
-// Example: Max 10 requests per hour per nullifier hash
-const rateLimit = new Map<string, number>();
-```
-
 ### Token Security
+
 - JWTs are short-lived (15 minutes default)
 - Signed with HS256 algorithm
 - Include audience and issuer claims for validation
 
+### Rate Limiting
+
+Implement rate limiting based on nullifier hash:
+
+```typescript
+// Example: Max 10 requests per hour per nullifier hash
+const rateLimit = new Map<string, number>();
+
+function checkRateLimit(nullifierHash: string): boolean {
+  const count = rateLimit.get(nullifierHash) || 0;
+  if (count >= 10) return false;
+
+  rateLimit.set(nullifierHash, count + 1);
+  return true;
+}
+```
+
 ### Audit Logging
+
 All operations are logged with:
 - Timestamp
 - Nullifier hash
@@ -369,38 +448,33 @@ server.registerTool(
 );
 ```
 
-## Directory Structure
+## Project Structure
 
 ```
-.
+world-id-mcp/
 ├── server/
 │   ├── src/
 │   │   ├── index.ts              # Server entry point
 │   │   ├── mcp-server.ts         # MCP server implementation
-│   │   ├── auth/                 # World ID verification & JWT
-│   │   │   ├── worldIdProvider.ts
-│   │   │   ├── tokenService.ts
-│   │   │   └── policies/         # Authorization policies
-│   │   ├── config/               # Environment configuration
-│   │   │   └── environment.ts
-│   │   ├── logging/              # Audit logging
-│   │   │   └── auditLogger.ts
-│   │   └── types/                # TypeScript types
-│   │       └── worldId.ts
+│   │   ├── auth/
+│   │   │   ├── worldIdProvider.ts  # World ID verification
+│   │   │   ├── tokenService.ts     # JWT token management
+│   │   │   └── policies/           # Authorization policies
+│   │   ├── config/
+│   │   │   └── environment.ts      # Environment configuration
+│   │   ├── logging/
+│   │   │   └── auditLogger.ts      # Audit logging
+│   │   └── types/
+│   │       └── worldId.ts          # TypeScript types
 │   ├── __tests__/                # Unit tests
 │   ├── package.json
-│   ├── ARCHITECTURE.md           # Detailed architecture docs
+│   ├── QUICKSTART.md             # Quick start guide
 │   └── .env.example              # Environment template
 ├── demo/
-│   ├── README.md                 # Demo documentation
 │   ├── test-client.ts            # Example MCP client
-│   ├── claude-desktop-config.json
 │   └── package.json
-├── README.md                     # This file (project overview)
-└── IMPLEMENTATION_SUMMARY.md     # Implementation details
+└── README.md                     # This file
 ```
-
-**Clean greenfield implementation - no legacy code**
 
 ## Roadmap
 
@@ -408,7 +482,6 @@ server.registerTool(
 - [ ] Redis-based session storage (for distributed deployments)
 - [ ] Rate limiting per nullifier hash
 - [ ] MCP resources for World ID verification status
-- [ ] OAuth 2.1 integration with MCP SDK's auth system
 - [ ] WebSocket support for real-time updates
 - [ ] Prometheus metrics endpoint
 - [ ] Docker compose setup with Redis
@@ -416,14 +489,16 @@ server.registerTool(
 ## Contributing
 
 Contributions are welcome! Please:
+
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Commit your changes (`git commit -m 'Add amazing feature'`)
 4. Push to the branch (`git push origin feature/amazing-feature`)
 5. Open a Pull Request
 
-## Reference Specifications
-- [Model Context Protocol](https://modelcontextprotocol.io/) – MCP specification and documentation
+## Reference Documentation
+
+- [Model Context Protocol](https://modelcontextprotocol.io/) – MCP specification
 - [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) – Official SDK
 - [World ID Docs](https://docs.world.org/) – World ID integration guide
 - [IDKit](https://docs.world.org/quick-start/id-kit) – Frontend SDK for World ID
@@ -432,12 +507,6 @@ Contributions are welcome! Please:
 ## License
 
 MIT License - see LICENSE file for details
-
-## Support
-
-- 🐛 [Report Issues](https://github.com/your-org/world-id-mcp/issues)
-- 💬 [Discussions](https://github.com/your-org/world-id-mcp/discussions)
-- 📧 Contact: your-email@example.com
 
 ---
 
