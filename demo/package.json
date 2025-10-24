@@ -1,0 +1,17 @@
+{
+  "name": "world-id-mcp-demo",
+  "version": "1.0.0",
+  "description": "Demo client for World ID MCP Server",
+  "type": "module",
+  "scripts": {
+    "test-client": "tsx test-client.ts",
+    "test": "tsx test-client.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.16.5",
+    "typescript": "^5.5.4"
+  }
+}

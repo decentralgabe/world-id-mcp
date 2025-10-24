@@ -1,13 +1,13 @@
-export type VerificationLevel = 'device' | 'orb' | 'unknown';
+export type VerificationLevel = 'secure_document' | 'document' | 'device' | 'orb' | 'unknown';
 
 export interface WorldIdProof {
-  projectId: string;
+  appId: string;
+  actionId: string;
   nullifierHash: string;
   merkleRoot: string;
-  signal: string;
+  signal?: string;
   proof: string;
   verificationLevel: VerificationLevel;
-  actionId?: string;
 }
 
 export interface WorldIdVerificationResult {

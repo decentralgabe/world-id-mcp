@@ -3,6 +3,7 @@ import type { WorldIdProof } from '../src/types/worldId.js';
 
 const proof: WorldIdProof = {
   appId: 'app_123',
+  actionId: 'test-action',
   nullifierHash: 'nullifier',
   merkleRoot: 'root',
   signal: 'signal',

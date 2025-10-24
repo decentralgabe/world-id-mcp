@@ -24,8 +24,7 @@ export class WorldIdVerificationError extends Error {
 
 export interface WorldIdProviderOptions {
   apiUrl: string;
-  projectId: string;
-  apiKey?: string;
+  appId: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -37,18 +36,17 @@ export class WorldIdProvider {
   }
 
   async verifyProof(proof: WorldIdProof): Promise<WorldIdVerificationResult> {
-    if (proof.projectId !== this.options.projectId) {
+    if (proof.appId !== this.options.appId) {
       throw new WorldIdVerificationError(
-        `Proof projectId ${proof.projectId} does not match configured project ${this.options.projectId}`
+        `Proof appId ${proof.appId} does not match configured project ${this.options.appId}`
       );
     }
 
-    const endpoint = `${this.options.apiUrl.replace(/\/$/, '')}/verify/${proof.projectId}`;
+    const endpoint = `${this.options.apiUrl.replace(/\/$/, '')}/verify/${proof.appId}`;
     const response = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        ...(this.options.apiKey ? { Authorization: `Bearer ${this.options.apiKey}` } : {})
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify({
         nullifier_hash: proof.nullifierHash,

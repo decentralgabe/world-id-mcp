@@ -1,0 +1,15 @@
+{
+  "$schema": "https://claude.com/schemas/mcp-config",
+  "mcpServers": {
+    "world-id": {
+      "type": "http",
+      "url": "http://localhost:3000/mcp",
+      "description": "World ID MCP Server - Provides human-in-the-loop authorization for AI agents using World ID proofs",
+      "metadata": {
+        "authentication": "world-id",
+        "requiresProof": true,
+        "supportedVerificationLevels": ["orb", "secure_document", "document","device"]
+      }
+    }
+  }
+}

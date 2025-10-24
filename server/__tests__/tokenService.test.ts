@@ -13,7 +13,9 @@ describe('TokenService', () => {
       appNullifier: 'nullifier',
       scopes: ['tools.echo', 'tools.echo'],
       nullifierHash: 'nullifier',
-      verificationLevel: 'orb'
+      verificationLevel: 'orb',
+      sessionId: 'session_123',
+      policy: { id: 'policy.test', version: '1.0.0' }
     });
 
     expect(typeof token).toBe('string');
@@ -32,6 +34,8 @@ describe('TokenService', () => {
       scopes: ['tools.advanced'],
       nullifierHash: 'nullifier',
       verificationLevel: 'device',
+      sessionId: 'session_456',
+      policy: { id: 'policy.test', version: '1.0.0' },
       stepUp: { level: 'high' }
     });
 

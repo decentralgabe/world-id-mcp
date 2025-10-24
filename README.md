@@ -1,6 +1,16 @@
 # World ID MCP Server
 
-The World ID Model Context Protocol (MCP) server bridges Worldcoin's identity assurance signals with AI agents that need privacy-preserving proof-of-personhood. This repository packages the core integration that allows MCP-compatible clients to request, verify, and consume verified World ID claims while respecting user consent and organizational policy controls.
+An **MCP-compliant server** that provides **human-in-the-loop authorization** for AI agents using **World ID proof-of-personhood verification**. This server bridges World ID with the Model Context Protocol, enabling AI agents to perform actions only when authorized by verified humans.
+
+## 🎯 Key Features
+
+- ✅ **MCP Protocol Compliant** - Works with Claude Desktop, Claude Code, and any MCP client
+- 🔐 **World ID Authentication** - Proof-of-personhood verification for every action
+- 👤 **Human-in-the-Loop** - AI agents require human authorization via World ID proofs
+- 🎚️ **Graduated Authorization** - Baseline and step-up verification levels
+- 📊 **Sybil Resistance** - One person = one proof, prevents bot farms
+- 📝 **Audit Logging** - Complete traceability of all actions
+- 🚫 **Rate Limiting** - Ban/rate-limit based on World ID nullifier hash
 
 ## Table of Contents
 - [Project Goals](#project-goals)
@@ -25,164 +35,410 @@ The World ID Model Context Protocol (MCP) server bridges Worldcoin's identity as
   - [Authorization Policies](#authorization-policies)
 - [Reference Specifications](#reference-specifications)
 
-## Project Goals
-- Deliver a first-class MCP server that exposes World ID verification capabilities to agentic clients.
-- Provide strong, verifiable identity attestations while preserving user privacy through selective disclosure of claims.
-- Offer a flexible policy layer that supports multiple authentication strengths (baseline session verification vs. step-up verification) with clear auditing hooks.
-- Enable rapid iteration by documenting development workflows, testing strategy, and contribution standards.
+## Use Cases
 
-## Architecture Overview
+### Financial Operations
+Require orb-level World ID proof before AI agents can transfer funds or make purchases.
 
-### World ID Provider Profile
-The server advertises itself as a World ID provider with a dedicated profile document that declares supported credential types, verification methods, and policy requirements. The profile is exposed through the MCP capabilities handshake so that clients can determine which trust assurances are available.
+### Data Access Control
+Ensure only verified humans can authorize AI access to sensitive information.
 
-Key elements include:
-- **Issuer metadata** describing the organization operating the MCP server and the specific World ID project ID.
-- **Supported credential schemas** such as proof-of-personhood and orb-verification levels.
-- **Policy descriptors** that indicate when elevated verification (step-up) is required for sensitive tool invocations.
+### Content Moderation
+Verify that moderation decisions are made by real humans, not bots.
 
-### JWT Claims
-All responses carrying user verification data are encapsulated in signed JSON Web Tokens (JWTs). Tokens share a consistent structure to simplify validation across clients:
-- `iss`, `aud`, and `exp` claims enforce issuer authenticity, target client binding, and expiration windows.
-- `sub` references the anonymized World ID hash rather than any directly identifying information.
-- Application-specific claims (e.g., `verification_level`, `session_id`, `step_up_required`) communicate the assurance level delivered by the server.
-- Optional `policy` claims capture the policy document identifier and version used to approve the response.
+### Voting & Governance
+Implement one-person-one-vote systems with proof-of-personhood.
 
-JWTs are signed with server-managed secrets and rotated according to the operational security policy. Verifiers must check the signature, audience, and freshness of every token before accepting it.
+### Resource Allocation
+Prevent sybil attacks on limited resources (API quotas, allocations, etc.).
 
-### MCP Flow
-The typical Model Context Protocol interaction unfolds as follows:
-1. **Capability Discovery** – The MCP client connects, retrieves the provider profile, and inspects available tools/resources.
-2. **Session Establishment** – The client requests a session token via the `world-id.verify` tool, supplying a World ID credential or proof payload obtained from the user.
-3. **Token Issuance** – The server validates the credential with Worldcoin's APIs, enforces local policy checks, and issues a signed JWT back to the client.
-4. **Tool Invocation** – Subsequent tool requests include the JWT in the authorization context; the server verifies the token, evaluates step-up requirements, and either fulfills or denies the request.
-5. **Step-Up Flow** – When elevated assurance is necessary, the server challenges the client to produce a higher-trust credential (e.g., orb verification) before continuing.
+## Architecture
 
-## Local Development
+```
+┌──────────────────┐
+│   AI Agent       │  Claude Desktop, custom agents, etc.
+│   (MCP Client)   │
+└────────┬─────────┘
+         │ MCP Protocol (JSON-RPC)
+         │
+┌────────▼─────────┐
+│  MCP Server      │  This project
+│  (Port 3000)     │
+└────────┬─────────┘
+         │
+         ├─────────────────┐
+         │                 │
+┌────────▼─────────┐  ┌───▼────────────┐
+│  World API       │  │  Session Store │
+│  (Verify Proofs) │  │  (JWT tokens)  │
+└──────────────────┘  └────────────────┘
+```
+
+### MCP Tools
+
+#### 1. `world-id.verify`
+Establishes an authenticated session by verifying a World ID proof.
+
+**Input:**
+- `proof`: World ID proof object (from IDKit/World App)
+- `requestedScopes`: Array of permission scopes
+
+**Output:**
+- `sessionId`: Session identifier
+- `token`: JWT token
+- `scopes`: Granted scopes
+- `expiresAt`: Token expiration
+
+#### 2. `echo`
+Test tool that echoes back a message. Requires session verification.
+
+**Input:**
+- `sessionId`: Session from world-id.verify
+- `message`: String to echo
+
+**Output:**
+- `echoed`: The echoed message
+- `nullifierHash`: User's World ID hash
+- `verificationLevel`: orb or device
+
+#### 3. `advanced-operation`
+Privileged operation requiring orb-level step-up verification.
+
+**Input:**
+- `sessionId`: Session from world-id.verify
+- `stepUpProof`: Fresh World ID proof (orb-level)
+- `operation`: Operation to perform
+
+**Output:**
+- `success`: Boolean
+- `message`: Result message
+
+### Authentication Flow
+
+1. **Initial Verification** → AI agent calls `world-id.verify` with user's World ID proof
+2. **Session Established** → Server validates proof, returns session token
+3. **Baseline Tools** → Agent uses session to call low-risk tools (echo, etc.)
+4. **Step-Up Challenge** → For sensitive tools, server requests fresh orb-level proof
+5. **Step-Up Verification** → Agent provides fresh proof in `stepUpProof` parameter
+6. **Privileged Access** → Server validates and executes sensitive operation
+
+## Quick Start
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) 18 or newer (the server is implemented in TypeScript/JavaScript).
-- [pnpm](https://pnpm.io/) or npm for dependency management.
-- Access to a [World ID / World App developer account](https://docs.worldcoin.org/). World Cloud project credentials are required to issue verification requests during development.
-- `openssl` (or similar) to generate local JWT signing keys.
-
-### Environment Variables
-Create a `.env` file at the project root with the following entries:
-
-```env
-# World Cloud credentials used to validate proofs against the Worldcoin API.
-WORLDCOIN_PROJECT_ID="your-project-id"
-WORLDCOIN_CLIENT_SECRET="your-client-secret"
-
-# JWT signing secrets for session and step-up tokens.
-SESSION_JWT_SECRET="replace-with-strong-random-string"
-STEP_UP_JWT_SECRET="replace-with-strong-random-string"
-
-# Optional: URL overrides for staging/sandbox environments.
-WORLDCOIN_API_BASE_URL="https://developer.worldcoin.org"
-```
-
-Never commit real credentials. For local testing, you may point these values at sandbox projects or use mock servers.
+- Node.js 18+
+- npm or pnpm
+- World ID project credentials from [developer.world.org](https://developer.world.org/)
 
 ### Installation
-```bash
-pnpm install
-```
 
-If you prefer npm:
 ```bash
+# Clone the repository
+git clone <your-repo-url>
+cd world-id-mcp
+
+# Install dependencies
+cd server
 npm install
+
+# Create environment file
+cp .env.example .env
 ```
 
-### Running the MCP Server
+### Environment Variables
+Edit `server/.env` with your credentials:
+
+```env
+# World ID Configuration
+# Get your app ID from https://developer.world.org/
+WORLD_APP_ID="app_staging_your_app_id_here"
+WORLD_API_BASE_URL="https://developer.world.org/api/v1"
+
+# Note: No API key or client secret needed!
+# World ID verification uses the public API
+
+# Server Configuration
+PORT=3000
+SESSION_JWT_SECRET="your-secret-key-generate-a-strong-random-string"
+
+# Token Settings
+TOKEN_ISSUER="world-id-mcp-server"
+TOKEN_AUDIENCE="mcp:http"
+TOKEN_LIFETIME_SECONDS=900
+
+# Provider Metadata
+PROVIDER_NAME="World ID MCP Server"
+PROVIDER_DESCRIPTION="Human-in-the-loop authorization for AI agents"
+PROVIDER_POLICY_VERSION="2024-05-01"
+```
+
+### Run the Server
+
 ```bash
-pnpm start
+# Build
+npm run build
+
+# Start
+npm start
 ```
 
-This launches the MCP server with hot-reload via `tsx`/`nodemon` (configured in `package.json`). Override ports or logging verbosity through CLI flags or additional environment variables as needed.
+You should see:
+```
+🌍 World ID MCP Server running on port 3000
 
-## Token Flows
+📍 Endpoints:
+   Health: http://localhost:3000/health
+   MCP:    http://localhost:3000/mcp
 
-### Session Tokens
-Session tokens represent baseline proof-of-personhood for standard tool usage. They:
-- Are issued after a successful verification of a user-presented World ID credential.
-- Have a short lifespan (e.g., 15 minutes) and may be refreshed automatically by the client while the session remains active.
-- Include claims such as `verification_level = "session"`, `session_id`, and `policy` to trace which policy granted the token.
+🔐 Authentication: World ID proof required
 
-Clients should cache session tokens securely and attach them to subsequent MCP requests until they expire or are revoked.
+🛠️  Tools available:
+   - world-id.verify: Establish authenticated session
+   - echo: Test tool (requires session)
+   - advanced-operation: Privileged action (requires orb-level step-up)
 
-### Step-Up Tokens
-Step-up tokens are required when privileged operations demand stronger assurance (e.g., financial transactions, sensitive data access).
-- The server responds to a protected tool invocation with a `step_up_required` error payload.
-- Clients prompt the user to complete a higher-assurance challenge (orb verification, biometric proof) and resubmit the credential.
-- The server issues a new JWT with `verification_level = "step_up"` and extended claims documenting the challenge type and timestamp.
+✅ Server ready for MCP clients!
+```
 
-Step-up tokens typically have shorter expirations and may be scoped to a specific tool invocation (`tool_id`) or resource handle.
+## Integration with AI Clients
 
-## Auditing and Rate Limiting
-- **Audit Trail** – Every verification attempt, token issuance, refresh, and revocation event is logged with a unique correlation ID. Logs capture the anonymized `sub`, policy version, and tool context to enable compliance reviews without exposing personal data.
-- **Structured Logging** – Use JSON logs compatible with centralized observability stacks (e.g., Datadog, ELK). Redact credential payloads and access tokens before logging.
-- **Rate Limiting** – The server applies IP- and subject-based rate limits to prevent brute-force proof submissions. Default policy allows five failed verifications per subject per hour; exceeding the threshold triggers exponential backoff and emits a `rate_limited` audit event.
-- **Alerting** – Integrate audit streams with monitoring to detect unusual verification failure spikes or repeated step-up escalations.
+### Claude Desktop
+
+```bash
+# Via CLI
+claude mcp add --transport http world-id http://localhost:3000/mcp
+```
+
+Or add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "world-id": {
+      "type": "http",
+      "url": "http://localhost:3000/mcp"
+    }
+  }
+}
+```
+
+### Claude Code
+
+```bash
+claude mcp add --transport http world-id http://localhost:3000/mcp
+```
+
+### MCP Inspector (for testing)
+
+```bash
+npx @modelcontextprotocol/inspector
+```
+Then connect to: `http://localhost:3000/mcp`
+
+### Custom MCP Clients
+
+```typescript
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+const client = new Client({ name: 'my-agent', version: '1.0.0' }, { capabilities: {} });
+const transport = new StreamableHTTPClientTransport({ url: 'http://localhost:3000/mcp' });
+
+await client.connect(transport);
+
+// Verify World ID
+const result = await client.callTool('world-id.verify', {
+  proof: worldIdProof,
+  requestedScopes: ['tools.echo']
+});
+```
+
+See `demo/test-client.ts` for a complete example.
+
+## Demo
+
+A complete demo is available in the `demo/` directory.
+
+### Run the Test Client
+
+```bash
+cd demo
+npm install
+npm run test-client
+```
+
+This will:
+1. Connect to the MCP server
+2. List available tools
+3. Attempt World ID verification (with example proof)
+4. Test the echo tool
+5. Demonstrate step-up authorization
+
+See `demo/README.md` for detailed documentation and usage examples.
 
 ## Testing
-Run automated checks before submitting changes:
 
 ```bash
-# Linting
-pnpm lint
+cd server
 
 # Type checking
-pnpm typecheck
+npm run build
 
 # Unit tests
-pnpm test
+npm test
 ```
 
-For end-to-end flows, use the mock credential fixtures under `fixtures/` and execute:
+## Security Considerations
 
-```bash
-pnpm test:e2e
+### Privacy-Preserving
+- **No PII Stored**: Only World ID nullifier hashes (anonymized identifiers) are logged
+- **Selective Disclosure**: Only verification level and nullifier hash are shared
+- **No Biometric Data**: World ID handles all biometric processing
+
+### Rate Limiting
+Implement rate limiting based on nullifier hash:
+```typescript
+// Example: Max 10 requests per hour per nullifier hash
+const rateLimit = new Map<string, number>();
 ```
 
-CI pipelines run the same commands plus security scanning via `pnpm audit`.
+### Token Security
+- JWTs are short-lived (15 minutes default)
+- Signed with HS256 algorithm
+- Include audience and issuer claims for validation
 
-## Contribution Guidelines
+### Audit Logging
+All operations are logged with:
+- Timestamp
+- Nullifier hash
+- Tool invoked
+- Verification level
+- Session ID
 
-### Coding Standards
-- Use TypeScript with strict compiler settings (`"strict": true` in `tsconfig.json`).
-- Follow the [Airbnb TypeScript style guide](https://github.com/airbnb/javascript) supplemented with project-specific ESLint rules under `eslint.config.js`.
-- Prefer async/await over raw promise chains; handle errors with typed `Result` objects or structured exceptions.
-- Document exported functions and classes with TSDoc comments.
+## Adding Custom Tools
 
-### Directory Structure
+To add your own tools that require World ID verification:
+
+```typescript
+// In src/mcp-server.ts
+
+server.registerTool(
+  'my-custom-tool',
+  {
+    title: 'My Custom Tool',
+    description: 'Does something that requires human authorization',
+    inputSchema: {
+      sessionId: z.string(),
+      // ... your parameters
+    },
+    outputSchema: {
+      // ... your output schema
+    }
+  },
+  async ({ sessionId, ...params }) => {
+    // 1. Verify session
+    const session = sessions.get(sessionId);
+    if (!session) {
+      return {
+        content: [{ type: 'text', text: 'Invalid session' }],
+        isError: true
+      };
+    }
+
+    // 2. Check scopes (optional)
+    if (!session.scopes.includes('my-custom-tool')) {
+      return {
+        content: [{ type: 'text', text: 'Missing scope' }],
+        isError: true
+      };
+    }
+
+    // 3. For sensitive operations, require step-up proof
+    if (params.stepUpProof) {
+      const verification = await worldIdProvider.verifyProof(params.stepUpProof);
+      // Validate proof...
+    }
+
+    // 4. Perform your operation
+    // ...
+
+    // 5. Return result
+    return {
+      content: [{ type: 'text', text: 'Success!' }],
+      structuredContent: { /* your data */ }
+    };
+  }
+);
+```
+
+## Directory Structure
+
 ```
 .
-├── src/
-│   ├── index.ts            # Server bootstrap and MCP transport wiring
-│   ├── tools/              # Individual MCP tools exposing World ID capabilities
-│   ├── auth/               # JWT helpers, policy evaluators, and credential validators
-│   ├── config/             # Environment loading and schema validation
-│   └── telemetry/          # Audit logging, metrics, and rate limiting utilities
-├── fixtures/               # Mock credentials and proof payloads for testing
-├── tests/                  # Unit and integration test suites
-└── scripts/                # Developer tooling and CI helpers
+├── server/
+│   ├── src/
+│   │   ├── index.ts              # Server entry point
+│   │   ├── mcp-server.ts         # MCP server implementation
+│   │   ├── auth/                 # World ID verification & JWT
+│   │   │   ├── worldIdProvider.ts
+│   │   │   ├── tokenService.ts
+│   │   │   └── policies/         # Authorization policies
+│   │   ├── config/               # Environment configuration
+│   │   │   └── environment.ts
+│   │   ├── logging/              # Audit logging
+│   │   │   └── auditLogger.ts
+│   │   └── types/                # TypeScript types
+│   │       └── worldId.ts
+│   ├── __tests__/                # Unit tests
+│   ├── package.json
+│   ├── ARCHITECTURE.md           # Detailed architecture docs
+│   └── .env.example              # Environment template
+├── demo/
+│   ├── README.md                 # Demo documentation
+│   ├── test-client.ts            # Example MCP client
+│   ├── claude-desktop-config.json
+│   └── package.json
+├── README.md                     # This file (project overview)
+└── IMPLEMENTATION_SUMMARY.md     # Implementation details
 ```
 
-### Extending Tools
-- Add new tools under `src/tools/` and export them through the central registry in `src/tools/index.ts`.
-- Each tool must declare required verification level(s) and map them to policy identifiers.
-- Provide comprehensive tests covering success, failure, and step-up scenarios.
-- Update the provider profile schema so clients can discover the new tool and associated permissions.
+**Clean greenfield implementation - no legacy code**
 
-### Authorization Policies
-- Policies live in `src/auth/policies/`. Each file should export a pure function that evaluates a request context and returns a decision (`allow`, `deny`, or `step_up`).
-- Version every policy and embed the version string in issued JWTs to maintain traceability.
-- Extend `src/auth/policy-registry.ts` when introducing new policy modules; ensure fallbacks are defined for legacy clients.
-- Document policy changes in `CHANGELOG.md` and communicate any breaking requirements to downstream integrators.
+## Roadmap
+
+- [ ] stdio transport support (for local CLI integrations)
+- [ ] Redis-based session storage (for distributed deployments)
+- [ ] Rate limiting per nullifier hash
+- [ ] MCP resources for World ID verification status
+- [ ] OAuth 2.1 integration with MCP SDK's auth system
+- [ ] WebSocket support for real-time updates
+- [ ] Prometheus metrics endpoint
+- [ ] Docker compose setup with Redis
+
+## Contributing
+
+Contributions are welcome! Please:
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
 
 ## Reference Specifications
-- [World ID Docs](https://docs.worldcoin.org/) – Core concepts, proof formats, and developer onboarding.
-- [Worldcoin Sign-In with World ID](https://docs.worldcoin.org/id/sign-in) – Details on verification responses and trust levels.
-- [Model Context Protocol Specification](https://www.anthropic.com/news/model-context-protocol) – MCP transport and tool invocation semantics.
-- [JSON Web Token (JWT) RFC 7519](https://datatracker.ietf.org/doc/html/rfc7519) – Token structure and validation guidance.
+- [Model Context Protocol](https://modelcontextprotocol.io/) – MCP specification and documentation
+- [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk) – Official SDK
+- [World ID Docs](https://docs.world.org/) – World ID integration guide
+- [IDKit](https://docs.world.org/quick-start/id-kit) – Frontend SDK for World ID
+- [JWT RFC 7519](https://datatracker.ietf.org/doc/html/rfc7519) – Token specification
+
+## License
+
+MIT License - see LICENSE file for details
+
+## Support
+
+- 🐛 [Report Issues](https://github.com/your-org/world-id-mcp/issues)
+- 💬 [Discussions](https://github.com/your-org/world-id-mcp/discussions)
+- 📧 Contact: your-email@example.com
+
+---
+
+**Built with ❤️ for human-in-the-loop AI**

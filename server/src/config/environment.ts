@@ -1,9 +1,8 @@
 export interface EnvironmentConfig {
   port: number;
-  worldcoin: {
+  world: {
     apiBaseUrl: string;
-    projectId: string;
-    clientSecret?: string;
+    appId: string;
   };
   token: {
     issuer: string;
@@ -35,12 +34,11 @@ export function loadConfig(): EnvironmentConfig {
   const port = parseInt(process.env.PORT ?? '3000', 10);
 
   const apiBaseUrl =
-    process.env.WORLDCOIN_API_BASE_URL ??
+    process.env.WORLD_API_BASE_URL ??
     process.env.WORLD_ID_API_URL ??
-    'https://developer.worldcoin.org/api/v1';
-  const projectId =
-    process.env.WORLDCOIN_PROJECT_ID ?? process.env.WORLD_ID_APP_ID ?? 'test-app';
-  const clientSecret = process.env.WORLDCOIN_CLIENT_SECRET ?? process.env.WORLD_ID_API_KEY;
+    'https://developer.world.org/api/v1';
+  const appId =
+    process.env.WORLD_APP_ID ?? process.env.WORLD_ID_APP_ID ?? 'test-app';
 
   const issuer = process.env.TOKEN_ISSUER ?? 'world-id-mcp-server';
   const audience = process.env.TOKEN_AUDIENCE ?? 'mcp:http';
@@ -62,7 +60,7 @@ export function loadConfig(): EnvironmentConfig {
 
   return {
     port,
-    worldcoin: { apiBaseUrl, projectId, clientSecret },
+    world: { apiBaseUrl, appId },
     token: { issuer, audience, sessionSecret, lifetimeSeconds },
     provider: {
       name: providerName,

@@ -93,8 +93,7 @@ export class TokenService {
       algorithm: 'HS256',
       issuer: this.options.issuer,
       audience: this.options.audience,
-      expiresIn: this.options.lifetimeSeconds,
-      subject: input.appNullifier
+      expiresIn: this.options.lifetimeSeconds
     });
 
     return {
