@@ -34,8 +34,14 @@ function readEnv(name: string, fallback?: string): string {
 export function loadConfig(): EnvironmentConfig {
   const port = parseInt(process.env.PORT ?? '3000', 10);
 
-  const appId = process.env.WORLD_APP_ID ?? 'test-app';
-  const actionId = process.env.WORLD_ACTION_ID ?? 'mcp-access';
+  const appId = process.env.WORLD_APP_ID ?? process.env.WORLD_ID_APP_ID;
+  if (!appId) {
+    throw new Error('WORLD_APP_ID (or WORLD_ID_APP_ID) must be set');
+  }
+  const actionId = process.env.WORLD_ACTION_ID ?? process.env.WORLD_ID_ACTION_ID;
+  if (!actionId) {
+    throw new Error('WORLD_ACTION_ID (or WORLD_ID_ACTION_ID) must be set');
+  }
   const verificationLevel = process.env.WORLD_VERIFICATION_LEVEL ?? 'device';
 
   const issuer = process.env.TOKEN_ISSUER ?? 'world-id-mcp-server';

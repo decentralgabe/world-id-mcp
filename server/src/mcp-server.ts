@@ -3,6 +3,7 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import express, {type Request, type Response} from 'express';
 import {z} from 'zod';
 import type {EnvironmentConfig} from './config/environment.js';
+import { registerPublicConfigRoute } from './config/publicConfig.js';
 import {WorldIdProvider} from './auth/worldIdProvider.js';
 import {TokenService} from './auth/tokenService.js';
 import {AuditLogger} from './logging/auditLogger.js';
@@ -448,11 +449,24 @@ export function startMcpHttpServer(deps: McpServerDependencies) {
     // Set up Express
     const app = express();
     app.use(express.json());
+    // Simple CORS for demo/web client
+    app.use((_req, res, next) => {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+        if (_req.method === 'OPTIONS') {
+            res.status(204).end();
+            return;
+        }
+        next();
+    });
 
     // Health check endpoint
     app.get('/health', (_req: Request, res: Response) => {
         res.json({status: 'ok', server: 'world-id-mcp'});
     });
+
+    registerPublicConfigRoute(app, deps.config);
 
     // MCP endpoint
     app.post('/mcp', async (req: Request, res: Response) => {

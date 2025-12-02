@@ -10,17 +10,8 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-
-// Example World ID proof (you'll need to replace this with a real proof from World App)
-const EXAMPLE_PROOF = {
-  appId: 'app_staging_your_project_id',
-  nullifierHash: '0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef',
-  merkleRoot: '0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
-  signal: '0x0000000000000000000000000000000000000000',
-  proof: '0xproof_data_here',
-  verificationLevel: 'orb' as const,
-  actionId: 'mcp-access'
-};
+import qrcode from 'qrcode-terminal';
+import {randomUUID, webcrypto as nodeCrypto} from 'crypto';
 
 async function main() {
   console.log('🌍 World ID MCP Client Demo\n');
@@ -50,21 +41,16 @@ async function main() {
     });
     console.log();
 
-    // Step 2: Verify World ID and establish session
-    console.log('🔐 Step 1: Verifying World ID proof...');
-    console.log('⚠️  NOTE: Using example proof data. Replace with real proof from World App!');
+    console.log('🔐 Step 1: Start World ID verification via bridge...');
+    const proof = await getProofViaBridge();
 
     const verifyResult = await (client as any).callTool('world-id.verify', {
-      proof: EXAMPLE_PROOF,
+      proof,
       requestedScopes: ['tools.echo', 'tools.advanced']
     });
 
     if (verifyResult.isError) {
       console.error('❌ Verification failed:', verifyResult.content);
-      console.log('\n💡 TIP: Make sure to:');
-      console.log('   1. Replace EXAMPLE_PROOF with a real World ID proof');
-      console.log('   2. Configure WORLD_APP_ID in server/.env');
-      console.log('   3. Ensure the server is running on http://localhost:3000');
       return;
     }
 
@@ -108,10 +94,10 @@ async function main() {
       console.log('❌ As expected, step-up required:', advancedResult1.content[0].text);
     }
 
-    console.log('\n   Second attempt with step-up proof...');
+    console.log('\n   Second attempt with step-up proof (reuse the same proof for demo) ...');
     const advancedResult2 = await (client as any).callTool('advanced-operation', {
       sessionId: sessionData.sessionId,
-      stepUpProof: EXAMPLE_PROOF, // In real usage, this should be a fresh proof
+      stepUpProof: proof, // In real usage, this should be a fresh proof
       operation: 'test-sensitive-action'
     });
 
@@ -148,3 +134,70 @@ main().catch((error) => {
   console.error('Fatal error:', error);
   process.exit(1);
 });
+
+async function getProofViaBridge() {
+  const appId = process.env.WORLD_APP_ID;
+  const action = process.env.WORLD_ACTION_ID;
+  const verificationLevel = (process.env.WORLD_VERIFICATION_LEVEL || 'orb') as 'orb' | 'document' | 'secure_document' | 'device';
+
+  if (!appId || !action) {
+    throw new Error('WORLD_APP_ID and WORLD_ACTION_ID must be set in the environment.');
+  }
+
+  polyfillBrowserEnv();
+
+  const { createWorldBridgeStore, VerificationLevel } = await import('@worldcoin/idkit-core');
+  const store = createWorldBridgeStore();
+  await store.getState().createClient({
+    app_id: appId as `app_${string}`,
+    action,
+    signal: randomUUID(),
+    verification_level: VerificationLevel[verificationLevel] ?? VerificationLevel.Orb
+  });
+
+  const rawConnector = store.getState().connectorURI;
+  if (!rawConnector) throw new Error('Failed to create bridge session');
+  const connector = rawConnector.replace('https://world.org/verify', 'https://worldcoin.org/verify');
+  console.log(`📲 Open World App and scan/connect:\n   ${connector}\n`);
+  qrcode.generate(connector, { small: true });
+
+  while (true) {
+    await sleep(1500);
+    await store.getState().pollForUpdates();
+    const state = store.getState();
+    if (state.verificationState === 'confirmed' && state.result) {
+      console.log('✅ Proof received from World App');
+      const vLevel =
+        (state.result as any).verification_level ??
+        credentialToVerification((state.result as any).credential_type);
+      return {
+        appId,
+        actionId: action,
+        nullifierHash: state.result.nullifier_hash,
+        merkleRoot: state.result.merkle_root,
+        proof: state.result.proof,
+        verificationLevel: vLevel
+      };
+    }
+    if (state.verificationState === 'failed') {
+      throw new Error(`Verification failed: ${state.errorCode ?? 'unknown error'}`);
+    }
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function credentialToVerification(credential?: string) {
+  if (credential === 'device') return 'device';
+  if (credential === 'document') return 'document';
+  if (credential === 'secure_document') return 'secure_document';
+  return 'orb';
+}
+
+function polyfillBrowserEnv() {
+  const g = globalThis as any;
+  if (!g.window) g.window = g;
+  if (!g.self) g.self = g;
+  if (!g.crypto) g.crypto = nodeCrypto;
+  if (!g.document) g.document = {};
+}

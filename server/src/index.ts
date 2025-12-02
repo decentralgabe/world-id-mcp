@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { loadConfig } from './config/environment.js';
 import { startMcpHttpServer } from './mcp-server.js';
 

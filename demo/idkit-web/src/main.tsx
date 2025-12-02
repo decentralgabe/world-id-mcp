@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {IDKitWidget, type ISuccessResult} from '@worldcoin/idkit';
 
@@ -15,23 +15,45 @@ function App() {
   const [loading, setLoading] = useState(false);
 
   const config = useMemo(() => {
-    const appId = import.meta.env.VITE_WORLD_APP_ID ?? 'app_staging_abc123';
-    const action = import.meta.env.VITE_WORLD_ACTION_ID ?? 'mcp-access';
-    const verificationLevel = (import.meta.env.VITE_WORLD_VERIFICATION_LEVEL ?? 'orb') as ISuccessResult['verification_level'];
     const serverUrl = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3000';
-    const signal = import.meta.env.VITE_WORLD_SIGNAL ?? 'mcp';
-    return {appId, action, verificationLevel, serverUrl, signal};
+    const signal = crypto.randomUUID();
+    return {serverUrl, signal};
   }, []);
+
+  const [remoteConfig, setRemoteConfig] = useState<{
+    appId: string;
+    actionId: string;
+    verificationLevel: ISuccessResult['verification_level'];
+  } | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await fetch(`${config.serverUrl}/config`);
+        if (!res.ok) throw new Error(`Config fetch failed: ${res.status}`);
+        const data = await res.json();
+        setRemoteConfig({
+          appId: data.appId,
+          actionId: data.actionId,
+          verificationLevel: data.verificationLevel
+        });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load config');
+      }
+    };
+    void load();
+  }, [config.serverUrl]);
 
   const requestSession = async (proof: ISuccessResult) => {
     setLoading(true);
     setError(null);
     try {
-      const appId = config.appId;
-      const actionId = config.action;
+      if (!remoteConfig) throw new Error('Config not loaded');
+      const appId = remoteConfig.appId;
+      const actionId = remoteConfig.actionId;
       const nullifierHash = proof.nullifier_hash;
       const merkleRoot = proof.merkle_root;
-      const verificationLevel = proof.verification_level ?? config.verificationLevel;
+      const verificationLevel = proof.verification_level ?? remoteConfig.verificationLevel;
 
       const res = await fetch(`${config.serverUrl}/session`, {
         method: 'POST',
@@ -73,30 +95,47 @@ function App() {
           Generate a World ID proof with IDKit, exchange it for an MCP session, then hand the
           session to your agent (Claude Desktop, etc).
         </p>
-        <div style={styles.row}>
-          <div>
-            <div style={styles.label}>App ID</div>
-            <code style={styles.code}>{config.appId}</code>
+        {!remoteConfig ? (
+          <p style={{color: '#c1121f', marginTop: 12}}>Loading config from server...</p>
+        ) : (
+          <div style={styles.row}>
+            <div>
+              <div style={styles.label}>App ID</div>
+              <code style={styles.code}>{remoteConfig.appId}</code>
+            </div>
+            <div>
+              <div style={styles.label}>Action ID</div>
+              <code style={styles.code}>{remoteConfig.actionId}</code>
+            </div>
+            <div>
+              <div style={styles.label}>Verification</div>
+              <code style={styles.code}>{remoteConfig.verificationLevel}</code>
+            </div>
           </div>
-          <div>
-            <div style={styles.label}>Action ID</div>
-            <code style={styles.code}>{config.action}</code>
-          </div>
-          <div>
-            <div style={styles.label}>Verification</div>
-            <code style={styles.code}>{config.verificationLevel}</code>
-          </div>
-        </div>
+        )}
 
         <div style={{marginTop: 16}}>
-          <IDKitWidget
-            app_id={config.appId}
-            action={config.action}
-            verification_level={config.verificationLevel}
-            onSuccess={requestSession}
-            handleVerify={() => Promise.resolve()} // handled server-side
-            signal={config.signal}
-          />
+          {remoteConfig ? (
+            <>
+              <IDKitWidget
+                app_id={remoteConfig.appId}
+                action={remoteConfig.actionId}
+                verification_level={remoteConfig.verificationLevel}
+                onSuccess={requestSession}
+                handleVerify={() => Promise.resolve()} // handled server-side
+                signal={config.signal}
+              >
+                {({open}) => (
+                  <button style={styles.button} onClick={open}>
+                    Verify with World ID
+                  </button>
+                )}
+              </IDKitWidget>
+              <p style={styles.mutedSmall}>
+                1) Click the button → IDKit shows a QR / World App prompt. 2) Approve in World App. 3) This page trades the proof for a session.
+              </p>
+            </>
+          ) : null}
         </div>
 
         {loading && <p style={styles.muted}>Creating session…</p>}
@@ -157,6 +196,17 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 10,
     border: '1px solid #e5e7eb',
     padding: 12
+  },
+  button: {
+    padding: '12px 16px',
+    background: '#111827',
+    color: '#fff',
+    border: '1px solid #0f172a',
+    borderRadius: 10,
+    cursor: 'pointer',
+    fontSize: 15,
+    fontWeight: 600,
+    boxShadow: '0 8px 18px rgba(15, 23, 42, 0.15)'
   }
 };
 

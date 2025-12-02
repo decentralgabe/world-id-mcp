@@ -1,11 +1,11 @@
-# World ID MCP (concise)
+# World ID MCP
 
 Minimal MCP HTTP server that gates tools behind World ID proofs. Baseline verification defaults to `device`; privileged operations require document/orb step-up. Includes a tiny IDKit web page to fetch a proof and swap it for an MCP session.
 
 ## Setup
 - Node 18+, pnpm.
 - Install deps: `pnpm install -r`
-- Env: `cp server/.env.example server/.env` and set `WORLD_APP_ID`, `WORLD_ACTION_ID`, `WORLD_VERIFICATION_LEVEL` (default `device`), `SESSION_JWT_SECRET` (and `PORT` if desired).
+- Env: `cp server/.env.example server/.env` and set `WORLD_APP_ID`, `WORLD_ACTION_ID`, `WORLD_VERIFICATION_LEVEL` (default `device`), `SESSION_JWT_SECRET` (and `PORT` if desired). The server will exit if app/action IDs are missing. The web demo reads these from the server via `/config`, so you only set them once in `server/.env`.
 - Run server: `pnpm start` (serves `/health`, `/mcp`, `/session` on port 3000).
 - Build all (optional): `pnpm build`
 - Tests (server): `pnpm test`
