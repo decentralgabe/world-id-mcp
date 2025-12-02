@@ -1,8 +1,9 @@
 export interface EnvironmentConfig {
   port: number;
   world: {
-    apiBaseUrl: string;
     appId: string;
+    actionId: string;
+    verificationLevel: string;
   };
   token: {
     issuer: string;
@@ -33,12 +34,9 @@ function readEnv(name: string, fallback?: string): string {
 export function loadConfig(): EnvironmentConfig {
   const port = parseInt(process.env.PORT ?? '3000', 10);
 
-  const apiBaseUrl =
-    process.env.WORLD_API_BASE_URL ??
-    process.env.WORLD_ID_API_URL ??
-    'https://developer.world.org/api/v1';
-  const appId =
-    process.env.WORLD_APP_ID ?? process.env.WORLD_ID_APP_ID ?? 'test-app';
+  const appId = process.env.WORLD_APP_ID ?? 'test-app';
+  const actionId = process.env.WORLD_ACTION_ID ?? 'mcp-access';
+  const verificationLevel = process.env.WORLD_VERIFICATION_LEVEL ?? 'device';
 
   const issuer = process.env.TOKEN_ISSUER ?? 'world-id-mcp-server';
   const audience = process.env.TOKEN_AUDIENCE ?? 'mcp:http';
@@ -60,7 +58,7 @@ export function loadConfig(): EnvironmentConfig {
 
   return {
     port,
-    world: { apiBaseUrl, appId },
+    world: { appId, actionId, verificationLevel },
     token: { issuer, audience, sessionSecret, lifetimeSeconds },
     provider: {
       name: providerName,

@@ -19,7 +19,7 @@ const EXAMPLE_PROOF = {
   signal: '0x0000000000000000000000000000000000000000',
   proof: '0xproof_data_here',
   verificationLevel: 'orb' as const,
-  actionId: 'test-action'
+  actionId: 'mcp-access'
 };
 
 async function main() {
@@ -34,9 +34,7 @@ async function main() {
   });
 
   // Connect to server
-  const transport = new StreamableHTTPClientTransport({
-    url: 'http://localhost:3000/mcp'
-  });
+  const transport = new StreamableHTTPClientTransport(new URL('http://localhost:3000/mcp'));
 
   console.log('📡 Connecting to MCP server...');
   await client.connect(transport);
@@ -56,7 +54,7 @@ async function main() {
     console.log('🔐 Step 1: Verifying World ID proof...');
     console.log('⚠️  NOTE: Using example proof data. Replace with real proof from World App!');
 
-    const verifyResult = await client.callTool('world-id.verify', {
+    const verifyResult = await (client as any).callTool('world-id.verify', {
       proof: EXAMPLE_PROOF,
       requestedScopes: ['tools.echo', 'tools.advanced']
     });
@@ -70,7 +68,12 @@ async function main() {
       return;
     }
 
-    const sessionData = JSON.parse(verifyResult.content[0].text);
+    const sessionData =
+      verifyResult.structuredContent ??
+      (() => {
+        const text = verifyResult.content?.[0]?.text;
+        return text ? JSON.parse(text) : {};
+      })();
     console.log('✅ Session established!');
     console.log(`   Session ID: ${sessionData.sessionId}`);
     console.log(`   Scopes: ${sessionData.scopes.join(', ')}`);
@@ -78,7 +81,7 @@ async function main() {
 
     // Step 3: Test echo tool
     console.log('💬 Step 2: Testing echo tool...');
-    const echoResult = await client.callTool('echo', {
+    const echoResult = await (client as any).callTool('echo', {
       sessionId: sessionData.sessionId,
       message: 'Hello from MCP client!'
     });
@@ -86,7 +89,7 @@ async function main() {
     if (echoResult.isError) {
       console.error('❌ Echo failed:', echoResult.content);
     } else {
-      const echoData = JSON.parse(echoResult.content[0].text);
+      const echoData = echoResult.structuredContent ?? JSON.parse(echoResult.content[0].text);
       console.log('✅ Echo successful!');
       console.log(`   Message: ${echoData.echoed}`);
       console.log(`   Verification Level: ${echoData.verificationLevel}\n`);
@@ -96,7 +99,7 @@ async function main() {
     console.log('🔒 Step 3: Testing advanced operation (requires step-up)...');
     console.log('   First attempt without step-up proof (should fail)...');
 
-    const advancedResult1 = await client.callTool('advanced-operation', {
+    const advancedResult1 = await (client as any).callTool('advanced-operation', {
       sessionId: sessionData.sessionId,
       operation: 'test-sensitive-action'
     });
@@ -106,7 +109,7 @@ async function main() {
     }
 
     console.log('\n   Second attempt with step-up proof...');
-    const advancedResult2 = await client.callTool('advanced-operation', {
+    const advancedResult2 = await (client as any).callTool('advanced-operation', {
       sessionId: sessionData.sessionId,
       stepUpProof: EXAMPLE_PROOF, // In real usage, this should be a fresh proof
       operation: 'test-sensitive-action'
@@ -119,7 +122,8 @@ async function main() {
       console.log('   2. Have the same nullifierHash as the session');
       console.log('   3. Be orb-level verification');
     } else {
-      const advancedData = JSON.parse(advancedResult2.content[0].text);
+      const advancedData =
+        advancedResult2.structuredContent ?? JSON.parse(advancedResult2.content[0].text);
       console.log('✅ Advanced operation successful!');
       console.log(`   Result: ${advancedData.message}\n`);
     }

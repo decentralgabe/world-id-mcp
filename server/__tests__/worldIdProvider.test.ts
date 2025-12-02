@@ -14,8 +14,8 @@ const proof: WorldIdProof = {
 describe('WorldIdProvider', () => {
   it('throws when verification fails', async () => {
     const provider = new WorldIdProvider({
-      apiUrl: 'https://example.com',
       appId: 'app_123',
+      actionId: 'test-action',
       fetchImpl: async () =>
         new Response(JSON.stringify({ success: false, detail: 'invalid proof' }), {
           status: 200,
@@ -28,8 +28,8 @@ describe('WorldIdProvider', () => {
 
   it('passes through verification result', async () => {
     const provider = new WorldIdProvider({
-      apiUrl: 'https://example.com',
       appId: 'app_123',
+      actionId: 'test-action',
       fetchImpl: async () =>
         new Response(
           JSON.stringify({

@@ -11,6 +11,17 @@ import type {WorldIdProof, VerificationLevel} from './types/worldId.js';
 
 // Reusable zod schema for verification level
 const verificationLevelSchema = z.enum(['orb', 'secure_document', 'document', 'device', 'unknown']);
+const verificationRank: Record<VerificationLevel, number> = {
+    unknown: 0,
+    device: 1,
+    document: 2,
+    secure_document: 3,
+    orb: 4
+};
+
+function meetsLevel(level: VerificationLevel, required: VerificationLevel): boolean {
+    return (verificationRank[level] ?? 0) >= (verificationRank[required] ?? 0);
+}
 
 export interface McpServerDependencies {
     config: EnvironmentConfig;
@@ -31,8 +42,8 @@ export function createMcpServer(deps: McpServerDependencies) {
 
     // Initialize dependencies
     const worldIdProvider = deps.worldIdProvider ?? new WorldIdProvider({
-        apiUrl: config.world.apiBaseUrl,
-        appId: config.world.appId
+        appId: config.world.appId,
+        actionId: config.world.actionId
     });
 
     const tokenService = deps.tokenService ?? new TokenService({
@@ -58,6 +69,79 @@ export function createMcpServer(deps: McpServerDependencies) {
         token: string;
         scopes: string[];
     }>();
+
+    async function verifyAndCreateSession(proof: unknown, requestedScopes: string[] = []) {
+        try {
+            const parsed = z.object({
+                appId: z.string(),
+                actionId: z.string(),
+                nullifierHash: z.string(),
+                merkleRoot: z.string(),
+                signal: z.string().optional(),
+                proof: z.string(),
+                verificationLevel: verificationLevelSchema
+            }).parse(proof);
+
+            if (parsed.actionId !== config.world.actionId) {
+                throw new Error(`actionId mismatch: expected ${config.world.actionId}`);
+            }
+            if (!meetsLevel(parsed.verificationLevel as VerificationLevel, config.world.verificationLevel as VerificationLevel)) {
+                throw new Error(`verificationLevel too low: need at least ${config.world.verificationLevel}`);
+            }
+
+            const worldIdProof: WorldIdProof = {
+                appId: parsed.appId,
+                nullifierHash: parsed.nullifierHash,
+                merkleRoot: parsed.merkleRoot,
+                signal: parsed.signal,
+                proof: parsed.proof,
+                verificationLevel: parsed.verificationLevel,
+                actionId: parsed.actionId
+            };
+
+            const verification = await worldIdProvider.verifyProof(worldIdProof);
+
+            const sessionPolicy = policyRegistry.getPolicy('policy.session.baseline');
+            if (!sessionPolicy) {
+                throw new Error('Baseline policy not configured');
+            }
+
+            const sessionId = `session_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+            const scopes = Array.from(new Set([...requestedScopes, ...sessionPolicy.scopes]));
+            const {token, expiresAt} = tokenService.issueToken({
+                appNullifier: verification.nullifierHash,
+                scopes,
+                nullifierHash: verification.nullifierHash,
+                verificationLevel: verification.verificationLevel,
+                sessionId,
+                policy: {id: sessionPolicy.id, version: sessionPolicy.version}
+            });
+
+            sessions.set(sessionId, {
+                nullifierHash: verification.nullifierHash,
+                verificationLevel: verification.verificationLevel,
+                token,
+                scopes
+            });
+
+            auditLogger.log({
+                event: 'session',
+                nullifierHash: verification.nullifierHash,
+                sessionId,
+                policy: {id: sessionPolicy.id, version: sessionPolicy.version},
+                timestamp: new Date().toISOString(),
+                details: {
+                    scopes,
+                    verificationLevel: verification.verificationLevel
+                }
+            });
+
+            return {ok: true as const, data: {sessionId, token, scopes, expiresAt}};
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Verification failed';
+            return {ok: false as const, error: message};
+        }
+    }
 
     /**
      * Tool: world-id.verify
@@ -90,83 +174,24 @@ export function createMcpServer(deps: McpServerDependencies) {
             }
         },
         async ({proof, requestedScopes = []}) => {
-            try {
-                // Parse and verify the World ID proof
-                const worldIdProof: WorldIdProof = {
-                    appId: proof.appId,
-                    nullifierHash: proof.nullifierHash,
-                    merkleRoot: proof.merkleRoot,
-                    signal: proof.signal,
-                    proof: proof.proof,
-                    verificationLevel: proof.verificationLevel as 'orb' | 'secure_document' | 'document' | 'device' | 'unknown',
-                    actionId: proof.actionId
-                };
-
-                const verification = await worldIdProvider.verifyProof(worldIdProof);
-
-                // Get baseline policy
-                const sessionPolicy = policyRegistry.getPolicy('policy.session.baseline');
-                if (!sessionPolicy) {
-                    throw new Error('Baseline policy not configured');
-                }
-
-                // Create session ID
-                const sessionId = `session_${Date.now()}_${Math.random().toString(36).slice(2)}`;
-
-                // Issue token
-                const scopes = Array.from(new Set([...requestedScopes, ...sessionPolicy.scopes]));
-                const {token, expiresAt} = tokenService.issueToken({
-                    appNullifier: verification.nullifierHash,
-                    scopes,
-                    nullifierHash: verification.nullifierHash,
-                    verificationLevel: verification.verificationLevel,
-                    sessionId,
-                    policy: {id: sessionPolicy.id, version: sessionPolicy.version}
-                });
-
-                // Store session
-                sessions.set(sessionId, {
-                    nullifierHash: verification.nullifierHash,
-                    verificationLevel: verification.verificationLevel,
-                    token,
-                    scopes
-                });
-
-                // Audit log
-                auditLogger.log({
-                    event: 'session',
-                    nullifierHash: verification.nullifierHash,
-                    sessionId,
-                    policy: {id: sessionPolicy.id, version: sessionPolicy.version},
-                    timestamp: new Date().toISOString(),
-                    details: {
-                        scopes,
-                        verificationLevel: verification.verificationLevel
-                    }
-                });
-
+            const result = await verifyAndCreateSession(proof, requestedScopes);
+            if (!result.ok) {
                 return {
                     content: [{
                         type: 'text',
-                        text: `World ID verification successful! Session established with ${scopes.length} scope(s).`
-                    }],
-                    structuredContent: {
-                        sessionId,
-                        token,
-                        scopes,
-                        expiresAt
-                    }
-                };
-            } catch (error) {
-                const message = error instanceof Error ? error.message : 'Verification failed';
-                return {
-                    content: [{
-                        type: 'text',
-                        text: `World ID verification failed: ${message}`
+                        text: `World ID verification failed: ${result.error}`
                     }],
                     isError: true
                 };
             }
+
+            return {
+                content: [{
+                    type: 'text',
+                    text: `World ID verification successful! Session established with ${result.data.scopes.length} scope(s).`
+                }],
+                structuredContent: result.data
+            };
         }
     );
 
@@ -244,14 +269,14 @@ export function createMcpServer(deps: McpServerDependencies) {
     /**
      * Tool: advanced-operation
      *
-     * A privileged operation that requires step-up verification with orb-level proof.
+     * A privileged operation that requires step-up verification at document-or-higher.
      * This demonstrates human-in-the-loop authorization for sensitive actions.
      */
     server.registerTool(
         'advanced-operation',
         {
             title: 'Advanced Operation',
-            description: 'Performs a privileged action requiring orb-level World ID verification',
+            description: 'Performs a privileged action requiring document/orb World ID verification',
             inputSchema: {
                 sessionId: z.string().describe('Session ID from world-id.verify'),
                 stepUpProof: z.object({
@@ -283,18 +308,54 @@ export function createMcpServer(deps: McpServerDependencies) {
                 };
             }
 
-            // Require step-up proof for advanced operations
-            if (!stepUpProof) {
+            const requiredScope = 'tools.advanced';
+
+            if (!session.scopes.includes(requiredScope)) {
                 return {
                     content: [{
                         type: 'text',
-                        text: 'This operation requires step-up verification. Please provide a fresh World ID proof with orb-level verification in the stepUpProof parameter.'
+                        text: `Missing required scope: ${requiredScope}`
                     }],
                     isError: true
                 };
             }
 
             try {
+                const claims = tokenService.verifyToken(session.token);
+                tokenService.ensureScopes(claims, [requiredScope]);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : 'Scope check failed';
+                return {
+                    content: [{
+                        type: 'text',
+                        text: `Access denied: ${message}`
+                    }],
+                    isError: true
+                };
+            }
+
+            // Require step-up proof for advanced operations
+            if (!stepUpProof) {
+                return {
+                    content: [{
+                        type: 'text',
+                        text: 'This operation requires step-up verification. Please provide a fresh World ID proof with document- or orb-level verification in the stepUpProof parameter.'
+                    }],
+                    isError: true
+                };
+            }
+
+            try {
+                if (stepUpProof.actionId !== config.world.actionId) {
+                    return {
+                        content: [{
+                            type: 'text',
+                            text: `Step-up actionId must be ${config.world.actionId}`
+                        }],
+                        isError: true
+                    };
+                }
+
                 // Verify the step-up proof
                 const worldIdProof: WorldIdProof = {
                     appId: stepUpProof.appId,
@@ -319,12 +380,13 @@ export function createMcpServer(deps: McpServerDependencies) {
                     };
                 }
 
-                // Verify it's orb-level
-                if (verification.verificationLevel !== 'orb') {
+                // Verify required verification level (step-up)
+                const requiredStepUpLevel: VerificationLevel = 'document';
+                if (!meetsLevel(verification.verificationLevel, requiredStepUpLevel)) {
                     return {
                         content: [{
                             type: 'text',
-                            text: 'This operation requires orb-level verification'
+                            text: `This operation requires verification level ${requiredStepUpLevel} or higher`
                         }],
                         isError: true
                     };
@@ -347,7 +409,7 @@ export function createMcpServer(deps: McpServerDependencies) {
                 return {
                     content: [{
                         type: 'text',
-                        text: `Advanced operation '${operation}' completed successfully with orb-level verification.`
+        text: `Advanced operation '${operation}' completed successfully with document/orb step-up verification.`
                     }],
                     structuredContent: {
                         success: true,
@@ -372,7 +434,8 @@ export function createMcpServer(deps: McpServerDependencies) {
         auditLogger,
         worldIdProvider,
         tokenService,
-        sessions
+        sessions,
+        verifyAndCreateSession
     };
 }
 
@@ -380,7 +443,7 @@ export function createMcpServer(deps: McpServerDependencies) {
  * Creates and starts the Express app with MCP server
  */
 export function startMcpHttpServer(deps: McpServerDependencies) {
-    const {server, auditLogger} = createMcpServer(deps);
+    const {server, auditLogger, verifyAndCreateSession} = createMcpServer(deps);
 
     // Set up Express
     const app = express();
@@ -407,6 +470,16 @@ export function startMcpHttpServer(deps: McpServerDependencies) {
         await transport.handleRequest(req, res, req.body);
     });
 
+    // Simple REST endpoint to exchange a World ID proof for a session
+    app.post('/session', async (req: Request, res: Response) => {
+        const {proof, requestedScopes = []} = req.body ?? {};
+        const result = await verifyAndCreateSession(proof, requestedScopes);
+        if (!result.ok) {
+            return res.status(400).json({error: result.error});
+        }
+        return res.json(result.data);
+    });
+
     const port = deps.config.port;
     return app.listen(port, () => {
         console.log(`\n🌍 World ID MCP Server running on port ${port}`);
@@ -417,7 +490,7 @@ export function startMcpHttpServer(deps: McpServerDependencies) {
         console.log(`\n🛠️  Tools available:`);
         console.log(`   - world-id.verify: Establish authenticated session`);
         console.log(`   - echo: Test tool (requires session)`);
-        console.log(`   - advanced-operation: Privileged action (requires orb-level step-up)`);
+        console.log(`   - advanced-operation: Privileged action (requires document/orb step-up)`);
         console.log(`\n✅ Server ready for MCP clients!\n`);
     }).on('error', (error: Error) => {
         console.error('Server error:', error);

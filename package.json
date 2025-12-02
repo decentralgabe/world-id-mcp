@@ -1,0 +1,14 @@
+{
+  "name": "world-id-mcp",
+  "private": true,
+  "packageManager": "pnpm@9.12.0",
+  "scripts": {
+    "build": "pnpm -C server build && pnpm -C demo/idkit-web build",
+    "build:server": "pnpm -C server build",
+    "build:web": "pnpm -C demo/idkit-web build",
+    "start": "pnpm -C server start",
+    "dev:server": "pnpm -C server dev",
+    "dev:web": "pnpm -C demo/idkit-web dev",
+    "test": "pnpm -C server test"
+  }
+}

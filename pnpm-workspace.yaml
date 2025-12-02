@@ -1,0 +1,4 @@
+packages:
+  - server
+  - demo
+  - demo/idkit-web

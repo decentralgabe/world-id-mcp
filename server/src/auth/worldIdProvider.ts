@@ -23,8 +23,8 @@ export class WorldIdVerificationError extends Error {
 }
 
 export interface WorldIdProviderOptions {
-  apiUrl: string;
   appId: string;
+  actionId: string;
   fetchImpl?: typeof fetch;
 }
 
@@ -41,8 +41,13 @@ export class WorldIdProvider {
         `Proof appId ${proof.appId} does not match configured project ${this.options.appId}`
       );
     }
+    if (proof.actionId !== this.options.actionId) {
+      throw new WorldIdVerificationError(
+        `Proof actionId ${proof.actionId} does not match configured action ${this.options.actionId}`
+      );
+    }
 
-    const endpoint = `${this.options.apiUrl.replace(/\/$/, '')}/verify/${proof.appId}`;
+    const endpoint = `https://developer.world.org/api/v1/verify/${proof.appId}`;
     const response = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers: {
@@ -84,7 +89,10 @@ export class WorldIdProvider {
 
 function mapVerificationLevel(level?: string | null): VerificationLevel {
   if (!level) return 'unknown';
-  if (level.toLowerCase() === 'orb') return 'orb';
-  if (level.toLowerCase() === 'device') return 'device';
+  const normalized = level.toLowerCase();
+  if (normalized === 'orb') return 'orb';
+  if (normalized === 'device') return 'device';
+  if (normalized === 'secure_document') return 'secure_document';
+  if (normalized === 'document') return 'document';
   return 'unknown';
 }

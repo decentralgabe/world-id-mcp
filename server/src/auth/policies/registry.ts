@@ -8,16 +8,26 @@ export function buildPolicyRegistry(policyVersion: string): PolicyRegistry {
       name: 'Baseline Session Policy',
       description:
         'Allows access to low-risk tools after a successful baseline World ID verification.',
-      scopes: ['tools.echo']
+      scopes: ['tools.echo'],
+      stepUpLevel: 'device'
     },
-    'policy.step-up.high': {
-      id: 'policy.step-up.high',
+    'policy.step-up.document': {
+      id: 'policy.step-up.document',
       version: policyVersion,
-      name: 'High Assurance Policy',
+      name: 'Document Assurance Policy',
       description:
-        'Requires a high trust step-up verification before invoking privileged tools.',
+        'Requires a document-level step-up verification before invoking privileged tools.',
       scopes: ['tools.advanced'],
-      stepUpLevel: 'high'
+      stepUpLevel: 'document'
+    },
+    'policy.step-up.orb': {
+      id: 'policy.step-up.orb',
+      version: policyVersion,
+      name: 'Orb Assurance Policy',
+      description:
+        'Requires orb-level step-up verification for the highest assurance operations.',
+      scopes: ['tools.advanced.orb'],
+      stepUpLevel: 'orb'
     }
   };
 
