@@ -2,6 +2,18 @@
 
 Minimal MCP HTTP server that gates tools behind World ID proofs. Baseline verification defaults to `device`; privileged operations (demo) skip step-up for simplicity. Includes a tiny IDKit web page to fetch a proof and swap it for a JWT.
 
+## Flow
+```mermaid
+flowchart TD
+    A[User opens web demo] --> B[IDKit shows QR]
+    B --> C[User approves in World App]
+    C --> D[/session endpoint\nworld-id.verify]
+    D --> E[JWT issued\n{token, scopes, exp}]
+    E --> F[Client (e.g. Claude) calls tools\nwith token]
+    F --> G[tool verifies \nJWT (with scopes enforced)]
+    G --> H[Audit log + response]
+```
+
 ## Setup
 - Node 18+, pnpm.
 - Install deps: `pnpm install -r`
