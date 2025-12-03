@@ -13,10 +13,11 @@ Minimal MCP HTTP server that gates tools behind World ID proofs. Baseline verifi
 ## MCP tools
 - `world-id.verify` → validates proof, returns `{sessionId, token, scopes, expiresAt}`
 - `echo` → requires session scope `tools.echo`
-- `advanced-operation` → requires session scope `tools.advanced` **and** step-up proof at least document level (orb ok)
+- `advanced-operation` → requires session scope `tools.advanced`; step-up is disabled in the demo for simplicity
 
 ## REST helper
 - `POST /session` with a World ID proof mirrors `world-id.verify` (handy for the web demo or custom clients).
+- `POST /demo/echo` and `POST /demo/advanced` are simple REST shortcuts used by the web demo.
 
 ## IDKit web demo (optional)
 ```bash
@@ -26,6 +27,22 @@ pnpm install
 pnpm dev               # http://localhost:5173
 ```
 Click “Verify with World ID”; it posts the proof to `/session` and shows the session/JWT to paste into your agent.
+
+## Using with Claude
+1) Start server: `pnpm start` (set `PORT` if 3000 is busy).
+2) Add MCP server to Claude:
+   - CLI: `claude mcp add --transport http world-id http://localhost:3000/mcp`
+   - Config: `"world-id": { "type": "http", "url": "http://localhost:3000/mcp" }`
+3) Get a session (human proof):
+   - Run the web demo (`pnpm dev` or `pnpm dev:web`) at http://localhost:5173
+   - Scan the QR, approve in World App, copy the `sessionId`.
+4) Call tools from Claude:
+   - `echo`: `{ "sessionId": "<session>", "message": "hi" }`
+   - `advanced-operation`: `{ "sessionId": "<session>", "operation": "something" }`
+5) If you see errors:
+   - “Invalid or expired session” → get a fresh proof.
+   - “Missing required scope: tools.advanced” → request that scope when verifying.
+   - (If step-up is re-enabled later) advanced will ask for a fresh proof; provide `stepUpProof`.
 
 ## File map
 - `server/src/mcp-server.ts` – MCP server + tools + `/session`

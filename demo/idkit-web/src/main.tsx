@@ -13,6 +13,12 @@ function App() {
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [echoLoading, setEchoLoading] = useState(false);
+  const [advancedLoading, setAdvancedLoading] = useState(false);
+  const [echoMessage, setEchoMessage] = useState('Hello from web demo');
+  const [operationName, setOperationName] = useState('sensitive-op');
+  const [echoResult, setEchoResult] = useState<any | null>(null);
+  const [advancedResult, setAdvancedResult] = useState<any | null>(null);
 
   const config = useMemo(() => {
     const serverUrl = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3000';
@@ -160,6 +166,95 @@ function App() {
             <p style={styles.mutedSmall}>Paste sessionId into your MCP client; include token if you add JWT validation on client side.</p>
           </div>
         )}
+
+        {session && (
+          <div style={{marginTop: 20}}>
+            <h3 style={{marginBottom: 8}}>Call Echo</h3>
+            <div style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap'}}>
+              <input
+                value={echoMessage}
+                onChange={(e) => setEchoMessage(e.target.value)}
+                style={styles.input}
+                placeholder="Echo message"
+              />
+              <button style={styles.button} disabled={echoLoading} onClick={async () => {
+                setEchoLoading(true);
+                setEchoResult(null);
+                setError(null);
+                try {
+                  const res = await fetch(`${config.serverUrl}/demo/echo`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({sessionId: session.sessionId, message: echoMessage})
+                  });
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.error || 'Echo failed');
+                  setEchoResult(data);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Echo error');
+                } finally {
+                  setEchoLoading(false);
+                }
+              }}>
+                {echoLoading ? 'Calling...' : 'Call Echo'}
+              </button>
+            </div>
+            {echoResult && (
+              <div style={styles.resultBox}>
+                <div style={styles.label}>Echo Result</div>
+                <code style={styles.code}>{JSON.stringify(echoResult)}</code>
+              </div>
+            )}
+          </div>
+        )}
+
+        {session && (
+          <div style={{marginTop: 20}}>
+            <h3 style={{marginBottom: 8}}>Advanced Operation (no step-up demo)</h3>
+            <div style={{display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap'}}>
+              <input
+                value={operationName}
+                onChange={(e) => setOperationName(e.target.value)}
+                style={styles.input}
+                placeholder="Operation name"
+              />
+              <button
+                style={styles.button}
+                disabled={advancedLoading}
+                onClick={async () => {
+                  setAdvancedLoading(true);
+                  setAdvancedResult(null);
+                  setError(null);
+                  try {
+                    const res = await fetch(`${config.serverUrl}/demo/advanced`, {
+                      method: 'POST',
+                      headers: {'Content-Type': 'application/json'},
+                      body: JSON.stringify({
+                        sessionId: session.sessionId,
+                        operation: operationName
+                      })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Advanced op failed');
+                    setAdvancedResult(data);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Advanced op error');
+                  } finally {
+                    setAdvancedLoading(false);
+                  }
+                }}
+              >
+                {advancedLoading ? 'Running...' : 'Run Advanced'}
+              </button>
+            </div>
+            {advancedResult && (
+              <div style={styles.resultBox}>
+                <div style={styles.label}>Advanced Result</div>
+                <code style={styles.code}>{JSON.stringify(advancedResult)}</code>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -214,6 +309,19 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 15,
     fontWeight: 600,
     boxShadow: '0 8px 18px rgba(15, 23, 42, 0.15)'
+  },
+  input: {
+    padding: '10px 12px',
+    borderRadius: 8,
+    border: '1px solid #e2e8f0',
+    minWidth: '220px'
+  },
+  resultBox: {
+    marginTop: 12,
+    background: '#f8fafc',
+    borderRadius: 8,
+    border: '1px solid #e2e8f0',
+    padding: 10
   }
 };
 

@@ -444,7 +444,7 @@ export function createMcpServer(deps: McpServerDependencies) {
  * Creates and starts the Express app with MCP server
  */
 export function startMcpHttpServer(deps: McpServerDependencies) {
-    const {server, auditLogger, verifyAndCreateSession} = createMcpServer(deps);
+    const {server, auditLogger, verifyAndCreateSession, sessions, worldIdProvider, tokenService} = createMcpServer(deps);
 
     // Set up Express
     const app = express();
@@ -482,6 +482,57 @@ export function startMcpHttpServer(deps: McpServerDependencies) {
 
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);
+    });
+
+    // REST helpers for the demo UI
+    app.post('/demo/echo', async (req: Request, res: Response) => {
+        const {sessionId, message} = req.body ?? {};
+        if (!sessionId || typeof message !== 'string') {
+            return res.status(400).json({error: 'sessionId and message are required'});
+        }
+        const session = sessions.get(sessionId);
+        if (!session) return res.status(401).json({error: 'Invalid or expired session'});
+        const requiredScope = 'tools.echo';
+        if (!session.scopes.includes(requiredScope)) {
+            return res.status(403).json({error: `Missing required scope: ${requiredScope}`});
+        }
+        auditLogger.log({
+            event: 'tool-invocation',
+            timestamp: new Date().toISOString(),
+            toolId: 'echo',
+            sessionId,
+            details: {nullifierHash: session.nullifierHash}
+        });
+        return res.json({
+            echoed: message,
+            nullifierHash: session.nullifierHash,
+            verificationLevel: session.verificationLevel
+        });
+    });
+
+    app.post('/demo/advanced', async (req: Request, res: Response) => {
+        const {sessionId, operation} = req.body ?? {};
+        if (!sessionId || typeof operation !== 'string') {
+            return res.status(400).json({error: 'sessionId and operation are required'});
+        }
+        const session = sessions.get(sessionId);
+        if (!session) return res.status(401).json({error: 'Invalid or expired session'});
+        const requiredScope = 'tools.advanced';
+        if (!session.scopes.includes(requiredScope)) {
+            return res.status(403).json({error: `Missing required scope: ${requiredScope}`});
+        }
+        auditLogger.log({
+            event: 'tool-invocation',
+            timestamp: new Date().toISOString(),
+            toolId: 'advanced-operation',
+            sessionId,
+            details: {
+                nullifierHash: session.nullifierHash,
+                verificationLevel: session.verificationLevel,
+                operation
+            }
+        });
+        return res.json({success: true, message: `Operation '${operation}' completed (no step-up)`});
     });
 
     // Simple REST endpoint to exchange a World ID proof for a session
