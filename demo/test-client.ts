@@ -61,14 +61,14 @@ async function main() {
         return text ? JSON.parse(text) : {};
       })();
     console.log('✅ Session established!');
-    console.log(`   Session ID: ${sessionData.sessionId}`);
+    console.log(`   Token: ${sessionData.token?.slice(0, 32)}...`);
     console.log(`   Scopes: ${sessionData.scopes.join(', ')}`);
     console.log(`   Expires: ${sessionData.expiresAt}\n`);
 
     // Step 3: Test echo tool
     console.log('💬 Step 2: Testing echo tool...');
     const echoResult = await (client as any).callTool('echo', {
-      sessionId: sessionData.sessionId,
+      token: sessionData.token,
       message: 'Hello from MCP client!'
     });
 
@@ -86,7 +86,7 @@ async function main() {
     console.log('   First attempt without step-up proof (should fail)...');
 
     const advancedResult1 = await (client as any).callTool('advanced-operation', {
-      sessionId: sessionData.sessionId,
+      token: sessionData.token,
       operation: 'test-sensitive-action'
     });
 
@@ -96,8 +96,7 @@ async function main() {
 
     console.log('\n   Second attempt with step-up proof (reuse the same proof for demo) ...');
     const advancedResult2 = await (client as any).callTool('advanced-operation', {
-      sessionId: sessionData.sessionId,
-      stepUpProof: proof, // In real usage, this should be a fresh proof
+      token: sessionData.token,
       operation: 'test-sensitive-action'
     });
 

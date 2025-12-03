@@ -3,7 +3,6 @@ import {createRoot} from 'react-dom/client';
 import {IDKitWidget, type ISuccessResult} from '@worldcoin/idkit';
 
 type SessionResponse = {
-  sessionId: string;
   token: string;
   scopes: string[];
   expiresAt: string;
@@ -155,15 +154,13 @@ function App() {
         {error && <p style={{color: '#c1121f'}}>⚠️ {error}</p>}
         {session && (
           <div style={styles.sessionBox}>
-            <div style={styles.label}>Session ID</div>
-            <code style={styles.code}>{session.sessionId}</code>
             <div style={styles.label}>Scopes</div>
             <code style={styles.code}>{session.scopes.join(', ')}</code>
             <div style={styles.label}>Token (JWT)</div>
             <code style={styles.code}>{session.token}</code>
             <div style={styles.label}>Expires</div>
             <code style={styles.code}>{session.expiresAt}</code>
-            <p style={styles.mutedSmall}>Paste sessionId into your MCP client; include token if you add JWT validation on client side.</p>
+            <p style={styles.mutedSmall}>Paste token into your MCP client; all calls require the JWT now.</p>
           </div>
         )}
 
@@ -185,7 +182,7 @@ function App() {
                   const res = await fetch(`${config.serverUrl}/demo/echo`, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({sessionId: session.sessionId, message: echoMessage})
+                    body: JSON.stringify({token: session.token, message: echoMessage})
                   });
                   const data = await res.json();
                   if (!res.ok) throw new Error(data.error || 'Echo failed');
@@ -230,7 +227,7 @@ function App() {
                       method: 'POST',
                       headers: {'Content-Type': 'application/json'},
                       body: JSON.stringify({
-                        sessionId: session.sessionId,
+                        token: session.token,
                         operation: operationName
                       })
                     });

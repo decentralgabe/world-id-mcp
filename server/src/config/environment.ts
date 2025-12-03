@@ -58,7 +58,7 @@ export function loadConfig(): EnvironmentConfig {
   const providerDescription =
     process.env.PROVIDER_DESCRIPTION ??
     'Reference MCP transport exposing World ID verification and tools.';
-  const policyVersion = process.env.PROVIDER_POLICY_VERSION ?? '2024-05-01';
+  const policyVersion = process.env.PROVIDER_POLICY_VERSION ?? '2025-12-01';
   const contactEmail = process.env.PROVIDER_CONTACT_EMAIL;
   const homepage = process.env.PROVIDER_HOMEPAGE;
 

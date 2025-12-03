@@ -63,14 +63,6 @@ export function createMcpServer(deps: McpServerDependencies) {
         version: '0.1.0'
     });
 
-    // Store session state (in production, use Redis or similar)
-    const sessions = new Map<string, {
-        nullifierHash: string;
-        verificationLevel: VerificationLevel;
-        token: string;
-        scopes: string[];
-    }>();
-
     async function verifyAndCreateSession(proof: unknown, requestedScopes: string[] = []) {
         try {
             const parsed = z.object({
@@ -107,28 +99,19 @@ export function createMcpServer(deps: McpServerDependencies) {
                 throw new Error('Baseline policy not configured');
             }
 
-            const sessionId = `session_${Date.now()}_${Math.random().toString(36).slice(2)}`;
             const scopes = Array.from(new Set([...requestedScopes, ...sessionPolicy.scopes]));
             const {token, expiresAt} = tokenService.issueToken({
                 appNullifier: verification.nullifierHash,
                 scopes,
                 nullifierHash: verification.nullifierHash,
                 verificationLevel: verification.verificationLevel,
-                sessionId,
+                sessionId: `session_${Date.now()}_${Math.random().toString(36).slice(2)}`,
                 policy: {id: sessionPolicy.id, version: sessionPolicy.version}
-            });
-
-            sessions.set(sessionId, {
-                nullifierHash: verification.nullifierHash,
-                verificationLevel: verification.verificationLevel,
-                token,
-                scopes
             });
 
             auditLogger.log({
                 event: 'session',
                 nullifierHash: verification.nullifierHash,
-                sessionId,
                 policy: {id: sessionPolicy.id, version: sessionPolicy.version},
                 timestamp: new Date().toISOString(),
                 details: {
@@ -137,7 +120,7 @@ export function createMcpServer(deps: McpServerDependencies) {
                 }
             });
 
-            return {ok: true as const, data: {sessionId, token, scopes, expiresAt}};
+            return {ok: true as const, data: {token, scopes, expiresAt}};
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Verification failed';
             return {ok: false as const, error: message};
@@ -168,7 +151,6 @@ export function createMcpServer(deps: McpServerDependencies) {
                 requestedScopes: z.array(z.string()).optional().describe('Requested permission scopes')
             },
             outputSchema: {
-                sessionId: z.string(),
                 token: z.string(),
                 scopes: z.array(z.string()),
                 expiresAt: z.string()
@@ -208,7 +190,7 @@ export function createMcpServer(deps: McpServerDependencies) {
             title: 'Echo',
             description: 'Returns the input message. Requires World ID session verification.',
             inputSchema: {
-                sessionId: z.string().describe('Session ID from world-id.verify'),
+                token: z.string().describe('JWT from world-id.verify'),
                 message: z.string().describe('Message to echo back')
             },
             outputSchema: {
@@ -217,53 +199,39 @@ export function createMcpServer(deps: McpServerDependencies) {
                 verificationLevel: verificationLevelSchema
             }
         },
-        async ({sessionId, message}) => {
-            // Verify session
-            const session = sessions.get(sessionId);
-            if (!session) {
+        async ({token, message}) => {
+            try {
+                const claims = tokenService.verifyToken(token);
+                tokenService.ensureScopes(claims, ['tools.echo']);
+
+                auditLogger.log({
+                    event: 'tool-invocation',
+                    timestamp: new Date().toISOString(),
+                    toolId: 'echo',
+                    sessionId: claims['wld.session_id'],
+                    details: {
+                        nullifierHash: claims['wld.nullifier_hash']
+                    }
+                });
+
                 return {
                     content: [{
                         type: 'text',
-                        text: 'Invalid or expired session. Please call world-id.verify first.'
+                        text: `Echo: ${message}`
                     }],
-                    isError: true
+                    structuredContent: {
+                        echoed: message,
+                        nullifierHash: claims['wld.nullifier_hash'],
+                        verificationLevel: claims['wld.verification_level']
+                    }
                 };
-            }
-
-            // Check if session has required scope
-            const requiredScope = 'tools.echo';
-            if (!session.scopes.includes(requiredScope)) {
+            } catch (error) {
+                const msg = error instanceof Error ? error.message : 'Token verification failed';
                 return {
-                    content: [{
-                        type: 'text',
-                        text: `Missing required scope: ${requiredScope}`
-                    }],
+                    content: [{type: 'text', text: `Echo failed: ${msg}`}],
                     isError: true
                 };
             }
-
-            // Audit log
-            auditLogger.log({
-                event: 'tool-invocation',
-                timestamp: new Date().toISOString(),
-                toolId: 'echo',
-                sessionId,
-                details: {
-                    nullifierHash: session.nullifierHash
-                }
-            });
-
-            return {
-                content: [{
-                    type: 'text',
-                    text: `Echo: ${message}`
-                }],
-                structuredContent: {
-                    echoed: message,
-                    nullifierHash: session.nullifierHash,
-                    verificationLevel: session.verificationLevel
-                }
-            };
         }
     );
 
@@ -279,16 +247,7 @@ export function createMcpServer(deps: McpServerDependencies) {
             title: 'Advanced Operation',
             description: 'Performs a privileged action requiring document/orb World ID verification',
             inputSchema: {
-                sessionId: z.string().describe('Session ID from world-id.verify'),
-                stepUpProof: z.object({
-                    appId: z.string(),
-                    actionId: z.string(),
-                    nullifierHash: z.string(),
-                    merkleRoot: z.string(),
-                    signal: z.string().optional(),
-                    proof: z.string(),
-                    verificationLevel: verificationLevelSchema
-                }).optional().describe('Fresh World ID proof for step-up verification'),
+                token: z.string().describe('JWT from world-id.verify'),
                 operation: z.string().describe('Operation to perform')
             },
             outputSchema: {
@@ -296,121 +255,27 @@ export function createMcpServer(deps: McpServerDependencies) {
                 message: z.string()
             }
         },
-        async ({sessionId, stepUpProof, operation}) => {
-            // Verify session exists
-            const session = sessions.get(sessionId);
-            if (!session) {
-                return {
-                    content: [{
-                        type: 'text',
-                        text: 'Invalid or expired session. Please call world-id.verify first.'
-                    }],
-                    isError: true
-                };
-            }
-
-            const requiredScope = 'tools.advanced';
-
-            if (!session.scopes.includes(requiredScope)) {
-                return {
-                    content: [{
-                        type: 'text',
-                        text: `Missing required scope: ${requiredScope}`
-                    }],
-                    isError: true
-                };
-            }
-
+        async ({token, operation}) => {
             try {
-                const claims = tokenService.verifyToken(session.token);
-                tokenService.ensureScopes(claims, [requiredScope]);
-            } catch (error) {
-                const message = error instanceof Error ? error.message : 'Scope check failed';
-                return {
-                    content: [{
-                        type: 'text',
-                        text: `Access denied: ${message}`
-                    }],
-                    isError: true
-                };
-            }
+                const claims = tokenService.verifyToken(token);
+                tokenService.ensureScopes(claims, ['tools.advanced']);
 
-            // Require step-up proof for advanced operations
-            if (!stepUpProof) {
-                return {
-                    content: [{
-                        type: 'text',
-                        text: 'This operation requires step-up verification. Please provide a fresh World ID proof with document- or orb-level verification in the stepUpProof parameter.'
-                    }],
-                    isError: true
-                };
-            }
-
-            try {
-                if (stepUpProof.actionId !== config.world.actionId) {
-                    return {
-                        content: [{
-                            type: 'text',
-                            text: `Step-up actionId must be ${config.world.actionId}`
-                        }],
-                        isError: true
-                    };
-                }
-
-                // Verify the step-up proof
-                const worldIdProof: WorldIdProof = {
-                    appId: stepUpProof.appId,
-                    actionId: stepUpProof.actionId,
-                    nullifierHash: stepUpProof.nullifierHash,
-                    merkleRoot: stepUpProof.merkleRoot,
-                    signal: stepUpProof.signal,
-                    proof: stepUpProof.proof,
-                    verificationLevel: stepUpProof.verificationLevel as 'orb' | 'secure_document' | 'document' | 'device' | 'unknown',
-                };
-
-                const verification = await worldIdProvider.verifyProof(worldIdProof);
-
-                // Verify it's the same user
-                if (verification.nullifierHash !== session.nullifierHash) {
-                    return {
-                        content: [{
-                            type: 'text',
-                            text: 'Step-up proof must be from the same user as the session'
-                        }],
-                        isError: true
-                    };
-                }
-
-                // Verify required verification level (step-up)
-                const requiredStepUpLevel: VerificationLevel = 'document';
-                if (!meetsLevel(verification.verificationLevel, requiredStepUpLevel)) {
-                    return {
-                        content: [{
-                            type: 'text',
-                            text: `This operation requires verification level ${requiredStepUpLevel} or higher`
-                        }],
-                        isError: true
-                    };
-                }
-
-                // Audit log
                 auditLogger.log({
                     event: 'tool-invocation',
                     timestamp: new Date().toISOString(),
                     toolId: 'advanced-operation',
-                    sessionId,
+                    sessionId: claims['wld.session_id'],
                     details: {
-                        nullifierHash: session.nullifierHash,
-                        verificationLevel: verification.verificationLevel,
+                        nullifierHash: claims['wld.nullifier_hash'],
+                        verificationLevel: claims['wld.verification_level'],
                         operation
                     }
                 });
 
-                // Perform the operation
                 return {
                     content: [{
                         type: 'text',
-        text: `Advanced operation '${operation}' completed successfully with document/orb step-up verification.`
+                        text: `Advanced operation '${operation}' completed successfully.`
                     }],
                     structuredContent: {
                         success: true,
@@ -418,11 +283,11 @@ export function createMcpServer(deps: McpServerDependencies) {
                     }
                 };
             } catch (error) {
-                const message = error instanceof Error ? error.message : 'Step-up verification failed';
+                const message = error instanceof Error ? error.message : 'Verification failed';
                 return {
                     content: [{
                         type: 'text',
-                        text: `Step-up verification failed: ${message}`
+                        text: `Advanced operation failed: ${message}`
                     }],
                     isError: true
                 };
@@ -435,7 +300,6 @@ export function createMcpServer(deps: McpServerDependencies) {
         auditLogger,
         worldIdProvider,
         tokenService,
-        sessions,
         verifyAndCreateSession
     };
 }
@@ -444,7 +308,7 @@ export function createMcpServer(deps: McpServerDependencies) {
  * Creates and starts the Express app with MCP server
  */
 export function startMcpHttpServer(deps: McpServerDependencies) {
-    const {server, auditLogger, verifyAndCreateSession, sessions, worldIdProvider, tokenService} = createMcpServer(deps);
+    const {server, auditLogger, verifyAndCreateSession, worldIdProvider, tokenService} = createMcpServer(deps);
 
     // Set up Express
     const app = express();
@@ -458,6 +322,13 @@ export function startMcpHttpServer(deps: McpServerDependencies) {
             res.status(204).end();
             return;
         }
+        next();
+    });
+    // Basic request logging
+    app.use((req, _res, next) => {
+        const {method, path} = req;
+        const snippet = typeof req.body === 'object' ? JSON.stringify(req.body).slice(0, 300) : '';
+        console.log(`[http] ${method} ${path} ${snippet ? `body=${snippet}` : ''}`);
         next();
     });
 
@@ -486,53 +357,55 @@ export function startMcpHttpServer(deps: McpServerDependencies) {
 
     // REST helpers for the demo UI
     app.post('/demo/echo', async (req: Request, res: Response) => {
-        const {sessionId, message} = req.body ?? {};
-        if (!sessionId || typeof message !== 'string') {
-            return res.status(400).json({error: 'sessionId and message are required'});
+        const {token, message} = req.body ?? {};
+        if (!token || typeof message !== 'string') {
+            return res.status(400).json({error: 'token and message are required'});
         }
-        const session = sessions.get(sessionId);
-        if (!session) return res.status(401).json({error: 'Invalid or expired session'});
-        const requiredScope = 'tools.echo';
-        if (!session.scopes.includes(requiredScope)) {
-            return res.status(403).json({error: `Missing required scope: ${requiredScope}`});
+        try {
+            const claims = tokenService.verifyToken(token);
+            tokenService.ensureScopes(claims, ['tools.echo']);
+            auditLogger.log({
+                event: 'tool-invocation',
+                timestamp: new Date().toISOString(),
+                toolId: 'echo',
+                sessionId: claims['wld.session_id'],
+                details: {nullifierHash: claims['wld.nullifier_hash']}
+            });
+            return res.json({
+                echoed: message,
+                nullifierHash: claims['wld.nullifier_hash'],
+                verificationLevel: claims['wld.verification_level']
+            });
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Token invalid';
+            return res.status(401).json({error: msg});
         }
-        auditLogger.log({
-            event: 'tool-invocation',
-            timestamp: new Date().toISOString(),
-            toolId: 'echo',
-            sessionId,
-            details: {nullifierHash: session.nullifierHash}
-        });
-        return res.json({
-            echoed: message,
-            nullifierHash: session.nullifierHash,
-            verificationLevel: session.verificationLevel
-        });
     });
 
     app.post('/demo/advanced', async (req: Request, res: Response) => {
-        const {sessionId, operation} = req.body ?? {};
-        if (!sessionId || typeof operation !== 'string') {
-            return res.status(400).json({error: 'sessionId and operation are required'});
+        const {token, operation} = req.body ?? {};
+        if (!token || typeof operation !== 'string') {
+            return res.status(400).json({error: 'token and operation are required'});
         }
-        const session = sessions.get(sessionId);
-        if (!session) return res.status(401).json({error: 'Invalid or expired session'});
-        const requiredScope = 'tools.advanced';
-        if (!session.scopes.includes(requiredScope)) {
-            return res.status(403).json({error: `Missing required scope: ${requiredScope}`});
+        try {
+            const claims = tokenService.verifyToken(token);
+            tokenService.ensureScopes(claims, ['tools.advanced']);
+            auditLogger.log({
+                event: 'tool-invocation',
+                timestamp: new Date().toISOString(),
+                toolId: 'advanced-operation',
+                sessionId: claims['wld.session_id'],
+                details: {
+                    nullifierHash: claims['wld.nullifier_hash'],
+                    verificationLevel: claims['wld.verification_level'],
+                    operation
+                }
+            });
+            return res.json({success: true, message: `Operation '${operation}' completed (no step-up)`});
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : 'Token invalid';
+            return res.status(401).json({error: msg});
         }
-        auditLogger.log({
-            event: 'tool-invocation',
-            timestamp: new Date().toISOString(),
-            toolId: 'advanced-operation',
-            sessionId,
-            details: {
-                nullifierHash: session.nullifierHash,
-                verificationLevel: session.verificationLevel,
-                operation
-            }
-        });
-        return res.json({success: true, message: `Operation '${operation}' completed (no step-up)`});
     });
 
     // Simple REST endpoint to exchange a World ID proof for a session
