@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { createRequire } from 'module';
+const { keccak_256 } = createRequire(import.meta.url)('js-sha3');
 import type {
   WorldIdProof,
   WorldIdVerificationResult,
@@ -30,6 +32,7 @@ export interface WorldIdProviderOptions {
 
 export class WorldIdProvider {
   private readonly fetchImpl: typeof fetch;
+  private readonly apiUrl = 'https://developer.worldcoin.org/api/v2';
 
   constructor(private readonly options: WorldIdProviderOptions) {
     this.fetchImpl = options.fetchImpl ?? fetch;
@@ -47,7 +50,7 @@ export class WorldIdProvider {
       );
     }
 
-    const endpoint = `https://developer.world.org/api/v1/verify/${proof.appId}`;
+    const endpoint = `${this.apiUrl}/verify/${proof.appId}`;
     const response = await this.fetchImpl(endpoint, {
       method: 'POST',
       headers: {
@@ -57,14 +60,18 @@ export class WorldIdProvider {
         nullifier_hash: proof.nullifierHash,
         merkle_root: proof.merkleRoot,
         proof: proof.proof,
-        signal: proof.signal,
+        signal_hash: hashToField(proof.signal ?? '').digest,
         verification_level: proof.verificationLevel,
-        action_id: proof.actionId
+        action: proof.actionId
       })
     });
 
     if (!response.ok) {
-      throw new WorldIdVerificationError(`World ID verification failed with status ${response.status}`, response.status);
+      const body = await response.text();
+      throw new WorldIdVerificationError(
+        `World ID verification failed with status ${response.status}. Body: ${body.slice(0, 300)}`,
+        response.status
+      );
     }
 
     const parsed = responseSchema.safeParse(await response.json());
@@ -95,4 +102,11 @@ function mapVerificationLevel(level?: string | null): VerificationLevel {
   if (normalized === 'secure_document') return 'secure_document';
   if (normalized === 'document') return 'document';
   return 'unknown';
+}
+
+function hashToField(input?: string | null): { digest: string } {
+  const bytes = new TextEncoder().encode(input ?? '');
+  const hex = keccak_256(bytes);
+  const shifted = (BigInt('0x' + hex) >> 8n).toString(16).padStart(64, '0');
+  return { digest: `0x${shifted}` };
 }

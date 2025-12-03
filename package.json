@@ -9,6 +9,7 @@
     "start": "pnpm -C server start",
     "dev:server": "pnpm -C server dev",
     "dev:web": "pnpm -C demo/idkit-web dev",
+    "dev": "pnpm dev:web",
     "test": "pnpm -C server test"
   }
 }

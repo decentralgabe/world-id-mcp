@@ -73,8 +73,15 @@ function App() {
       });
 
       if (!res.ok) {
-        const {error: message} = await res.json().catch(() => ({error: res.statusText}));
-        throw new Error(message ?? 'Failed to create session');
+        const text = await res.text();
+        let message: string | undefined;
+        try {
+          const parsed = JSON.parse(text);
+          message = parsed.error ?? parsed.detail ?? parsed.message;
+        } catch {
+          message = text;
+        }
+        throw new Error(message || `Failed to create session (status ${res.status})`);
       }
 
       const data = (await res.json()) as SessionResponse;
