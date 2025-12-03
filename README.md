@@ -8,7 +8,7 @@ flowchart TD
     A[User opens web demo] --> B[IDKit shows QR]
     B --> C[User approves in World App]
     C --> D[/session endpoint \/ world-id.verify/]
-    D --> E[JWT issued (token, scopes, exp)]
+    D --> E[JWT issued token scopes exp]
     E --> F[Client (e.g. Claude) calls tools with token]
     F --> G[tool verifies JWT (with scopes enforced)]
     G --> H[Audit log + response]
