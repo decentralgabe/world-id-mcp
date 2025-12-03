@@ -7,11 +7,11 @@ Minimal MCP HTTP server that gates tools behind World ID proofs. Baseline verifi
 flowchart TD
     A[User opens web demo] --> B[IDKit shows QR]
     B --> C[User approves in World App]
-    C --> D[/session endpoint \/ world-id.verify/]
+    C --> D[session endpoint world-id.verify]
     D --> E[JWT issued token scopes exp]
-    E --> F[Client (e.g. Claude) calls tools with token]
-    F --> G[tool verifies JWT (with scopes enforced)]
-    G --> H[Audit log + response]
+    E --> F[Client calls tools with token]
+    F --> G[Tool verifies JWT scopes enforced]
+    G --> H[Audit log and response]
 ```
 
 ## Setup
